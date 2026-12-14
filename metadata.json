@@ -1,0 +1,6 @@
+{
+  "name": "VoiceTest Studio",
+  "description": "Chrome-Walkthrough-Recorder (DOM, Screenshots & Audio) und Test-Studio für Playwright & Selenium.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

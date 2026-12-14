@@ -1,0 +1,70 @@
+export type TestFramework = "playwright-ts" | "playwright-py" | "selenium-py";
+
+export interface ElementMeta {
+  tagName: string;
+  id: string | null;
+  name: string | null;
+  dataTestId: string | null;
+  ariaLabel: string | null;
+  placeholder?: string | null;
+  role?: string | null;
+  inputType?: string | null;
+  innerText: string;
+  cssSelector: string;
+  outerHTML: string;
+}
+
+export interface RecordedEvent {
+  eventId: string;
+  timestampMs: number;
+  eventType: "click" | "change" | "input" | "submit";
+  url: string;
+  value: string | null;
+  elementMeta: ElementMeta;
+  screenshotDataUrl?: string | null;
+  spokenNote?: string;
+  expectedAssertion?: string;
+}
+
+export interface TranscriptSegment {
+  id: string;
+  startMs: number;
+  endMs: number;
+  text: string;
+  matchedEventId?: string | null;
+  detectedAssertion?: string | null;
+}
+
+export interface GeneratedTestArtifact {
+  framework: TestFramework;
+  filename: string;
+  savedPath?: string;
+  code: string;
+  generatedAt: string;
+}
+
+export interface SessionBundle {
+  sessionId: string;
+  recordedAt: string;
+  startUrl: string;
+  durationMs: number;
+  audioMimeType?: string;
+  audioBase64?: string;
+  audioUrl?: string;
+  events: RecordedEvent[];
+  manualTranscriptRaw?: string;
+  transcriptSegments?: TranscriptSegment[];
+  generatedTests?: Partial<Record<TestFramework, GeneratedTestArtifact>>;
+  isDemo?: boolean;
+}
+
+export interface SessionSummary {
+  sessionId: string;
+  recordedAt: string;
+  startUrl: string;
+  durationMs: number;
+  eventCount: number;
+  hasAudio: boolean;
+  hasTranscript: boolean;
+  isDemo?: boolean;
+}

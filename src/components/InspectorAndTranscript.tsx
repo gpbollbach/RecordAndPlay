@@ -1,0 +1,245 @@
+import type React from "react";
+import { useState } from "react";
+import { FileText, Image as ImageIcon, Play, Volume2 } from "lucide-react";
+import type { RecordedEvent, SessionBundle } from "../shared/types.ts";
+import { formatMs } from "../shared/generator.ts";
+
+interface InspectorAndTranscriptProps {
+  session: SessionBundle;
+  selectedEvent: RecordedEvent | null;
+  audioSrc: string | null;
+  audioRef: React.RefObject<HTMLAudioElement | null>;
+  currentAudioMs: number;
+  onAudioTimeUpdate: () => void;
+  onSeekToMs: (ms: number) => void;
+  transcriptDraft: string;
+  onChangeTranscriptDraft: (value: string) => void;
+  onApplyAndSaveTranscript: () => void;
+  isSavingTranscript: boolean;
+  transcriptSavedBanner: string | null;
+}
+
+export const InspectorAndTranscript: React.FC<InspectorAndTranscriptProps> = ({
+  session,
+  selectedEvent,
+  audioSrc,
+  audioRef,
+  currentAudioMs,
+  onAudioTimeUpdate,
+  onSeekToMs,
+  transcriptDraft,
+  onChangeTranscriptDraft,
+  onApplyAndSaveTranscript,
+  isSavingTranscript,
+  transcriptSavedBanner,
+}) => {
+  const [activeTab, setActiveTab] = useState<"inspector" | "transcript">("inspector");
+
+  const segments = session.transcriptSegments || [];
+
+  const insertTimestampTemplate = () => {
+    const marker = `[${formatMs(currentAudioMs).slice(0, 5)}] `;
+    const next = transcriptDraft ? `${transcriptDraft.trimEnd()}\n${marker}` : marker;
+    onChangeTranscriptDraft(next);
+  };
+
+  return (
+    <section className="bg-white border border-slate-200 rounded-xl flex flex-col overflow-hidden">
+      <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/50 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
+            <Volume2 className="w-4 h-4 text-slate-500" aria-hidden="true" />
+            <span>Aufnahme-Audio</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span className="font-mono tabular-nums text-slate-600">
+              {formatMs(currentAudioMs)} / {formatMs(session.durationMs)}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setActiveTab("inspector")}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
+                activeTab === "inspector"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Screenshot &amp; DOM</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("transcript")}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
+                activeTab === "transcript"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Manuelles Transkript</span>
+            </button>
+          </div>
+        </div>
+
+        {audioSrc ? (
+          <audio
+            ref={audioRef}
+            src={audioSrc}
+            controls
+            onTimeUpdate={onAudioTimeUpdate}
+            className="w-full h-9"
+          />
+        ) : (
+          <div className="px-3 py-2 text-xs text-slate-500 bg-white border border-slate-200 rounded-md">
+            Keine Audiodatei in dieser Session enthalten. Bei echten Aufnahmen mit der Chrome Extension erscheint hier der synchronisierte WebM-Player.
+          </div>
+        )}
+      </div>
+
+      {activeTab === "inspector" ? (
+        <div className="p-4 space-y-4">
+          {!selectedEvent ? (
+            <div className="py-10 text-center text-sm text-slate-500">
+              Wähle links einen Schritt aus der Timeline aus.
+            </div>
+          ) : (
+            <>
+              <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-100">
+                {selectedEvent.screenshotDataUrl ? (
+                  <img
+                    src={selectedEvent.screenshotDataUrl}
+                    alt={`Screenshot bei ${formatMs(selectedEvent.timestampMs)}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full max-h-[280px] object-contain bg-slate-950/5"
+                  />
+                ) : (
+                  <div className="h-44 flex flex-col items-center justify-center text-xs text-slate-500 px-4 text-center">
+                    <ImageIcon className="w-6 h-6 text-slate-400 mb-2" aria-hidden="true" />
+                    <span>Kein Screenshot für diesen Schritt gespeichert (Rate-Limit oder geschützte Seite).</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                  <div className="font-semibold text-slate-700">Selektor-Metadaten</div>
+                  <div className="text-slate-600 truncate">
+                    <span className="text-slate-400">data-testid: </span>
+                    <span className="font-mono text-slate-900">
+                      {selectedEvent.elementMeta.dataTestId || "—"}
+                    </span>
+                  </div>
+                  <div className="text-slate-600 truncate">
+                    <span className="text-slate-400">aria-label: </span>
+                    <span className="font-mono text-slate-900">
+                      {selectedEvent.elementMeta.ariaLabel || "—"}
+                    </span>
+                  </div>
+                  <div className="text-slate-600 truncate">
+                    <span className="text-slate-400">id / name: </span>
+                    <span className="font-mono text-slate-900">
+                      {selectedEvent.elementMeta.id || "—"} / {selectedEvent.elementMeta.name || "—"}
+                    </span>
+                  </div>
+                  <div className="text-slate-600 truncate">
+                    <span className="text-slate-400">CSS: </span>
+                    <span className="font-mono text-slate-900">
+                      {selectedEvent.elementMeta.cssSelector}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                  <div className="font-semibold text-slate-700">Kontext &amp; HTML-Auszug</div>
+                  <div className="text-slate-600 truncate">
+                    <span className="text-slate-400">URL: </span>
+                    <span className="font-mono text-slate-900">{selectedEvent.url}</span>
+                  </div>
+                  <pre className="p-2 bg-white border border-slate-200 rounded text-[11px] font-mono text-slate-700 overflow-x-auto whitespace-pre-wrap break-all max-h-24">
+                    {selectedEvent.elementMeta.outerHTML}
+                  </pre>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Füge dein manuelles Transkript ein (Format <code className="font-mono">[mm:ss] Text</code>, SRT/VTT oder einfache Zeilen). Sätze mit Erwartungen wie „muss ‚Erfolgreich‘ stehen“ werden automatisch als Assertions erkannt.
+            </p>
+            {audioSrc && (
+              <button
+                type="button"
+                onClick={insertTimestampTemplate}
+                className="px-2.5 py-1 text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 whitespace-nowrap shrink-0"
+              >
+                Aktuellen Zeitstempel einfügen
+              </button>
+            )}
+          </div>
+
+          <textarea
+            value={transcriptDraft}
+            onChange={(e) => onChangeTranscriptDraft(e.target.value)}
+            rows={7}
+            placeholder="[00:02] Ich gebe meine E-Mail-Adresse ein.&#10;[00:14] Jetzt klicke ich auf Speichern. Danach muss oben 'Erfolgreich gespeichert' stehen."
+            className="w-full p-3 text-xs font-mono leading-relaxed bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-2 focus:outline-indigo-600 focus:bg-white"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-slate-500">
+              {transcriptSavedBanner ? (
+                <span className="text-emerald-700 font-medium">{transcriptSavedBanner}</span>
+              ) : (
+                <span>{segments.length} erkannte Zeitsegmente synchronisiert</span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={onApplyAndSaveTranscript}
+              disabled={isSavingTranscript}
+              className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              {isSavingTranscript ? "Speichern..." : "Transkript synchronisieren & speichern"}
+            </button>
+          </div>
+
+          {segments.length > 0 && (
+            <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-44 overflow-y-auto">
+              {segments.map((seg) => (
+                <div
+                  key={seg.id}
+                  className="px-3 py-2 flex items-start justify-between gap-3 text-xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSeekToMs(seg.startMs)}
+                    className="inline-flex items-center gap-1 font-mono tabular-nums text-indigo-700 hover:underline shrink-0"
+                    title="Zur Stelle im Audio springen"
+                  >
+                    <Play className="w-3 h-3" aria-hidden="true" />
+                    <span>{formatMs(seg.startMs).slice(0, 5)}</span>
+                  </button>
+                  <div className="flex-1 text-slate-700">
+                    <span>{seg.text}</span>
+                    {seg.detectedAssertion && (
+                      <span className="ml-2 text-emerald-700 font-medium">
+                        (Assertion: „{seg.detectedAssertion}“)
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+};

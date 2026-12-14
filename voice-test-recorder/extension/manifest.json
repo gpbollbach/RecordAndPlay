@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "VoiceTest Recorder",
+  "version": "1.0.0",
+  "description": "Zeichnet Browser-Walkthroughs (DOM-Events, Screenshots und Mikrofon-Audio) ohne lokale KI-APIs für das VoiceTest Studio auf.",
+  "permissions": [
+    "activeTab",
+    "tabs",
+    "scripting",
+    "storage",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "VoiceTest Recorder"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}
