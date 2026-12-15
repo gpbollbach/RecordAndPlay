@@ -1,22 +1,26 @@
 import { base64ToBlob, generateTestCode } from "./generator.js";
 
 const statusTextEl = document.getElementById("statusText");
+const metricsPanelEl = document.getElementById("metricsPanel");
 const timerValueEl = document.getElementById("timerValue");
 const eventCountEl = document.getElementById("eventCount");
 
 const idleControlsEl = document.getElementById("idleControls");
 const recordingControlsEl = document.getElementById("recordingControls");
+const recordingInfoTextEl = document.getElementById("recordingInfoText");
 const exportControlsEl = document.getElementById("exportControls");
 
+const recordAudioCheckbox = document.getElementById("recordAudioCheckbox");
+const micPermissionWrap = document.getElementById("micPermissionWrap");
 const micPermissionBtn = document.getElementById("micPermissionBtn");
 const startBtn = document.getElementById("startBtn");
 const openReviewEmptyBtn = document.getElementById("openReviewEmptyBtn");
 const stopBtn = document.getElementById("stopBtn");
 
-const frameworkSelect = document.getElementById("frameworkSelect");
 const openReviewBtn = document.getElementById("openReviewBtn");
 const downloadCodeBtn = document.getElementById("downloadCodeBtn");
 const copyCodeBtn = document.getElementById("copyCodeBtn");
+const extraDownloadRow = document.getElementById("extraDownloadRow");
 const downloadAudioBtn = document.getElementById("downloadAudioBtn");
 const downloadJsonBtn = document.getElementById("downloadJsonBtn");
 const resetBtn = document.getElementById("resetBtn");
@@ -80,14 +84,18 @@ function updateTimerDisplay(state) {
   }
 }
 
+function syncAudioToggleUi(recordAudio) {
+  recordAudioCheckbox.checked = Boolean(recordAudio);
+  micPermissionWrap.hidden = !recordAudioCheckbox.checked;
+}
+
 function renderState(state) {
   currentState = state;
   if (state.backendUrl && document.activeElement !== backendUrlInput) {
     backendUrlInput.value = state.backendUrl;
   }
-  if (state.preferredFramework && document.activeElement !== frameworkSelect) {
-    frameworkSelect.value = state.preferredFramework;
-  }
+
+  syncAudioToggleUi(state.recordAudio);
 
   eventCountEl.textContent = String(state.events?.length ?? state.lastBundle?.events?.length ?? 0);
   updateTimerDisplay(state);
@@ -98,13 +106,19 @@ function renderState(state) {
   }
 
   statusTextEl.className = "status-text";
+  metricsPanelEl.classList.remove("recording-active");
 
   if (state.status === "recording") {
     statusTextEl.textContent = "Aufnahme läuft";
     statusTextEl.classList.add("recording");
+    metricsPanelEl.classList.add("recording-active");
+    recordingInfoTextEl.innerHTML = state.recordAudio
+      ? 'Aufnahme aktiv: DOM-Events, Screenshots &amp; Mikrofon-Audio. Passwörter werden als <code style="font-family: monospace;">***MASKED***</code> maskiert.'
+      : 'Aufnahme aktiv: DOM-Events &amp; Screenshots (ohne Audio). Passwörter werden als <code style="font-family: monospace;">***MASKED***</code> maskiert.';
     idleControlsEl.hidden = true;
     recordingControlsEl.hidden = false;
     exportControlsEl.hidden = true;
+    startBtn.disabled = true;
     stopBtn.disabled = false;
     timerIntervalId = setInterval(() => updateTimerDisplay(currentState), 500);
   } else if (state.status === "stopped" || state.status === "done" || state.status === "uploading") {
@@ -122,9 +136,12 @@ function renderState(state) {
     exportControlsEl.hidden = !state.hasBufferedBundle;
     if (!state.hasBufferedBundle) {
       idleControlsEl.hidden = false;
+      startBtn.disabled = false;
     }
     const hasAudio = Boolean(state.lastBundle?.hasAudio);
+    downloadAudioBtn.hidden = !hasAudio;
     downloadAudioBtn.disabled = !hasAudio;
+    extraDownloadRow.style.gridTemplateColumns = hasAudio ? "1fr 1fr" : "1fr";
     uploadServerBtn.disabled = state.status === "uploading";
   } else {
     statusTextEl.textContent = "Bereit";
@@ -132,6 +149,7 @@ function renderState(state) {
     recordingControlsEl.hidden = true;
     exportControlsEl.hidden = true;
     startBtn.disabled = false;
+    stopBtn.disabled = true;
   }
 
   micPermissionBtn.textContent = state.micGranted
@@ -150,11 +168,13 @@ async function loadInitialState() {
   }
 }
 
-frameworkSelect.addEventListener("change", async () => {
-  await sendBackgroundMessage({
-    type: "SET_FRAMEWORK",
-    framework: frameworkSelect.value,
-  });
+recordAudioCheckbox.addEventListener("change", async () => {
+  const enabled = Boolean(recordAudioCheckbox.checked);
+  micPermissionWrap.hidden = !enabled;
+  const res = await sendBackgroundMessage({ type: "SET_RECORD_AUDIO", recordAudio: enabled });
+  if (res?.state) {
+    currentState = res.state;
+  }
 });
 
 backendUrlInput.addEventListener("change", async () => {
@@ -187,12 +207,15 @@ startBtn.addEventListener("click", async () => {
   clearFeedback();
   startBtn.disabled = true;
   try {
-    const res = await sendBackgroundMessage({ type: "START_RECORDING" });
+    const res = await sendBackgroundMessage({
+      type: "START_RECORDING",
+      recordAudio: Boolean(recordAudioCheckbox.checked),
+    });
     if (!res?.ok) {
       throw new Error(res?.error || "Aufnahme konnte nicht gestartet werden.");
     }
     renderState(res.state);
-    showFeedback("Aufnahme aktiv. Navigiere durch die Web-App und sprich deine Schritte.", "info");
+    showFeedback("Aufnahme aktiv. Navigiere und interagiere mit der Web-App.", "info");
   } catch (err) {
     showFeedback(err.message, "error");
     startBtn.disabled = false;
@@ -210,7 +233,7 @@ stopBtn.addEventListener("click", async () => {
     }
     renderState(stopRes.state);
     showFeedback(
-      `Aufnahme bereit (${stopRes.bundle?.events?.length || 0} Events). Du kannst den Playwright-Test direkt laden oder im Review-Tab nachbearbeiten.`,
+      `Aufnahme beendet (${stopRes.bundle?.events?.length || 0} Events). Playwright-TS-Code kann direkt geladen oder im Review-Tab abgespielt werden.`,
       "success"
     );
   } catch (err) {
@@ -238,7 +261,7 @@ downloadCodeBtn.addEventListener("click", async () => {
   clearFeedback();
   try {
     const bundle = await fetchBufferedBundle();
-    const generated = generateTestCode(bundle, frameworkSelect.value);
+    const generated = generateTestCode(bundle);
     triggerDownload(
       new Blob([generated.code], { type: "text/plain;charset=utf-8" }),
       generated.filename
@@ -253,9 +276,9 @@ copyCodeBtn.addEventListener("click", async () => {
   clearFeedback();
   try {
     const bundle = await fetchBufferedBundle();
-    const generated = generateTestCode(bundle, frameworkSelect.value);
+    const generated = generateTestCode(bundle);
     await navigator.clipboard.writeText(generated.code);
-    showFeedback("Testcode in die Zwischenablage kopiert.", "success");
+    showFeedback("Playwright-Code in die Zwischenablage kopiert.", "success");
   } catch (err) {
     showFeedback(err.message, "error");
   }

@@ -101,18 +101,18 @@ export const ExtensionSetupView: React.FC = () => {
           <li className="flex gap-3">
             <span className="font-mono font-semibold text-indigo-700 tabular-nums shrink-0">03.</span>
             <div>
-              <div className="font-semibold text-slate-900">Mikrofon-Berechtigung einmalig freigeben</div>
+              <div className="font-semibold text-slate-900">Audio optional aktivieren (Standard: Aus)</div>
               <p className="text-slate-600 mt-0.5">
-                Klicke im Extension-Popup auf <strong>Mikrofon-Berechtigung prüfen / freigeben</strong>. Dadurch speichert Chrome die Freigabe dauerhaft, sodass das Offscreen-Dokument beim Starten nicht blockiert wird.
+                Standardmäßig nimmt die Extension nur DOM-Events und Screenshots auf. Falls du zusätzlich Sprache als <code className="font-mono">.webm</code> mitschneiden möchtest, aktiviere im Popup <strong>Audio aufnehmen</strong> und gib das Mikrofon frei.
               </p>
             </div>
           </li>
           <li className="flex gap-3">
             <span className="font-mono font-semibold text-indigo-700 tabular-nums shrink-0">04.</span>
             <div>
-              <div className="font-semibold text-slate-900">Aufnehmen &amp; Playwright-Test direkt ohne Server erzeugen</div>
+              <div className="font-semibold text-slate-900">Aufnehmen, direkt im Browser abspielen &amp; Playwright-TS exportieren</div>
               <p className="text-slate-600 mt-0.5">
-                Klicke auf <strong>Aufnahme starten</strong>, führe deine Schritte durch und stoppe mit <strong>Aufnahme stoppen</strong>. Danach kannst du den fertigen Playwright-/Selenium-Code sowie optional <code className="font-mono">.webm</code>-Audio und <code className="font-mono">session.json</code> direkt im Popup laden oder über <strong>Im lokalen Review-Tab bearbeiten</strong> Transkript &amp; Assertions ergänzen.
+                Klicke auf <strong>Aufnahme starten</strong>, führe deine Schritte durch und stoppe mit <strong>Aufnahme stoppen</strong>. Danach kannst du den fertigen Playwright-TypeScript-Code (<code className="font-mono">.spec.ts</code>) direkt im Popup laden oder im lokalen Review-Tab live im Browser abspielen und Assertions ergänzen.
               </p>
             </div>
           </li>

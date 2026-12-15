@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>VoiceTest Lokaler Review — Ohne Server</title>
+    <title>VoiceTest Lokaler Review — Playwright TypeScript</title>
     <style>
       :root {
         color-scheme: light;
@@ -20,6 +20,9 @@
       }
       * {
         box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
       }
       body {
         margin: 0;
@@ -383,8 +386,7 @@
         margin-bottom: 4px;
       }
       input[type="text"],
-      input[type="password"],
-      textarea {
+      input[type="password"] {
         width: 100%;
         padding: 8px 10px;
         border: 1px solid #cbd5e1;
@@ -394,14 +396,8 @@
         background: #ffffff;
         font-family: inherit;
       }
-      textarea {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        line-height: 1.5;
-        resize: vertical;
-      }
       input[type="text"]:focus,
-      input[type="password"]:focus,
-      textarea:focus {
+      input[type="password"]:focus {
         outline: 2px solid var(--accent);
         outline-offset: 1px;
       }
@@ -468,23 +464,6 @@
         margin-top: 4px;
         word-break: break-all;
       }
-      .segments-list {
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        max-height: 170px;
-        overflow-y: auto;
-      }
-      .segment-item {
-        padding: 8px 12px;
-        border-bottom: 1px solid #f1f5f9;
-        display: flex;
-        gap: 10px;
-        font-size: 12px;
-        align-items: flex-start;
-      }
-      .segment-item:last-child {
-        border-bottom: none;
-      }
       .code-toolbar {
         padding: 10px 16px;
         background: #f8fafc;
@@ -517,20 +496,20 @@
   <body>
     <header class="topbar">
       <div class="brand">VoiceTest Lokaler Review</div>
-      <div id="sessionMetaLine" class="top-meta">Ohne Server · 100 % lokal im Browser</div>
+      <div id="sessionMetaLine" class="top-meta">Ohne Server · Playwright TypeScript</div>
       <div class="top-actions">
         <label class="file-label btn-secondary" for="openJsonInput">
           session.json öffnen
         </label>
         <input id="openJsonInput" type="file" accept=".json,application/json" hidden />
-        <button id="topDownloadAudioBtn" class="btn-secondary" type="button" disabled>
+        <button id="topDownloadAudioBtn" class="btn-secondary" type="button" hidden>
           Audio (.webm)
         </button>
         <button id="topDownloadJsonBtn" class="btn-secondary" type="button" disabled>
           session.json
         </button>
         <button id="topDownloadCodeBtn" class="btn-primary" type="button" disabled>
-          Testcode laden
+          Playwright (.spec.ts) laden
         </button>
       </div>
     </header>
@@ -643,8 +622,8 @@
           <section class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">Synchron-Timeline &amp; Schritt-Protokoll</h2>
-                <p class="card-sub">Klick synchronisiert Audio &amp; Screenshot</p>
+                <h2 class="card-title">Timeline &amp; Schritt-Protokoll</h2>
+                <p class="card-sub">Klick zeigt Screenshot, Selektoren &amp; Schritt-Optionen</p>
               </div>
               <div class="segmented" id="eventFilterGroup">
                 <button type="button" data-filter="all" class="active">Alle</button>
@@ -658,19 +637,19 @@
 
             <div id="stepEditor" class="step-editor" hidden>
               <div class="card-title" style="font-size: 12px;">
-                Schritt-Annotation (<span id="stepTimeLabel" class="mono">00:00.000</span>)
+                Schritt-Details (<span id="stepTimeLabel" class="mono">00:00.000</span>)
               </div>
               <div>
-                <label class="field-label" for="stepNoteInput">Gesprochene Notiz / Kontext</label>
+                <label class="field-label" for="stepNoteInput">Notiz / Kommentar (optional)</label>
                 <input
                   id="stepNoteInput"
                   type="text"
-                  placeholder="z. B. Ich gebe die Login-Daten ein..."
+                  placeholder="z. B. Anmeldung mit Testkonto..."
                 />
               </div>
               <div>
                 <label class="field-label" for="stepAssertionInput">
-                  Erwarteter Text / Assertion (erzeugt expect / WebDriverWait &amp; Replay-Prüfung)
+                  Erwarteter Text / Assertion (erzeugt expect &amp; Replay-Prüfung)
                 </label>
                 <input
                   id="stepAssertionInput"
@@ -702,53 +681,23 @@
 
           <div class="right-stack">
             <section class="card">
-              <div class="audio-bar">
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-                  <div style="font-size: 12px; font-weight: 600;">
-                    Audio-Wiedergabe <span class="mono" id="audioTimeLabel" style="color: #64748b; margin-left: 6px;">00:00.000 / 00:00.000</span>
-                  </div>
-                  <div class="segmented" id="inspectorTabGroup">
-                    <button type="button" data-tab="inspector" class="active">Screenshot &amp; DOM</button>
-                    <button type="button" data-tab="transcript">Manuelles Transkript</button>
-                  </div>
+              <div id="audioBar" class="audio-bar" hidden>
+                <div style="font-size: 12px; font-weight: 600;">
+                  Optionale Audio-Aufnahme <span class="mono" id="audioTimeLabel" style="color: #64748b; margin-left: 6px;">00:00.000 / 00:00.000</span>
                 </div>
-                <audio id="audioPlayer" controls hidden></audio>
-                <div id="noAudioNote" style="font-size: 12px; color: #64748b;" hidden>
-                  Keine Audiospur in dieser Session vorhanden.
+                <audio id="audioPlayer" controls></audio>
+              </div>
+
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Screenshot &amp; DOM-Inspektor</h2>
+                  <p class="card-sub">Erfasster Zustand beim ausgewählten Schritt</p>
                 </div>
               </div>
 
               <div id="inspectorTabBody" class="inspector-body">
                 <div class="screenshot-frame" id="screenshotContainer"></div>
                 <div class="meta-grid" id="selectorMetaGrid"></div>
-              </div>
-
-              <div id="transcriptTabBody" class="inspector-body" hidden>
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-                  <span style="font-size: 12px; color: #475569;">
-                    Format: <code class="mono">[mm:ss] Text</code>, SRT/VTT oder einfache Zeilen. Sätze wie „muss ‚Erfolgreich‘ stehen“ erzeugen Assertions.
-                  </span>
-                  <button id="insertTimestampBtn" class="btn-secondary" type="button">
-                    Aktuellen Zeitstempel einfügen
-                  </button>
-                </div>
-
-                <textarea
-                  id="transcriptTextarea"
-                  rows="6"
-                  placeholder="[00:02] Ich gebe meine E-Mail-Adresse ein.&#10;[00:12] Ich klicke auf Speichern. Danach muss oben 'Erfolgreich gespeichert' stehen."
-                ></textarea>
-
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
-                  <span id="segmentCountLabel" style="font-size: 12px; color: #64748b;">
-                    0 Zeitsegmente erkannt
-                  </span>
-                  <button id="syncTranscriptBtn" class="btn-primary" type="button">
-                    Transkript synchronisieren
-                  </button>
-                </div>
-
-                <div id="segmentsList" class="segments-list" hidden></div>
               </div>
             </section>
 
@@ -758,11 +707,9 @@
                   <h2 class="card-title">Generierter Testcode &amp; Bug-Export</h2>
                   <p id="generatedFilename" class="card-sub mono">test_walkthrough.spec.ts</p>
                 </div>
-                <div class="segmented" id="frameworkTabGroup">
-                  <button type="button" data-fw="playwright-ts" class="active">Playwright (TS)</button>
-                  <button type="button" data-fw="playwright-py">Playwright (Python)</button>
-                  <button type="button" data-fw="selenium-py">Selenium (Python)</button>
-                </div>
+                <span style="font-size: 12px; font-weight: 600; color: #475569;">
+                  Playwright (TypeScript)
+                </span>
               </div>
 
               <div class="code-toolbar">

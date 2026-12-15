@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "VoiceTest Recorder",
-  "version": "1.0.0",
-  "description": "Zeichnet Browser-Walkthroughs (DOM-Events, Screenshots und Mikrofon-Audio) ohne lokale KI-APIs für das VoiceTest Studio auf.",
+  "version": "1.1.0",
+  "description": "Zeichnet Browser-Walkthroughs (DOM-Events, Screenshots und optionales Audio) für Playwright TypeScript und Live-Replay lokal auf.",
   "permissions": [
     "activeTab",
     "tabs",

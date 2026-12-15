@@ -14,13 +14,35 @@ function getDefaultState() {
     startedAtEpochMs: null,
     startUrl: null,
     backendUrl: DEFAULT_BACKEND_URL,
-    preferredFramework: "playwright-ts",
+    recordAudio: false,
     micGranted: false,
     events: [],
     lastBundleMeta: null,
     hasBufferedBundle: false,
   };
 }
+
+function syncActionBadge(status) {
+  if (!chrome.action) return;
+  try {
+    if (status === "recording") {
+      void chrome.action.setBadgeText({ text: "REC" });
+      void chrome.action.setBadgeBackgroundColor({ color: "#DC2626" });
+    } else {
+      void chrome.action.setBadgeText({ text: "" });
+    }
+  } catch {
+    // Ignore badge API errors
+  }
+}
+
+chrome.runtime.onStartup?.addListener(() => {
+  readState().then((s) => syncActionBadge(s.status)).catch(() => {});
+});
+
+chrome.runtime.onInstalled?.addListener(() => {
+  readState().then((s) => syncActionBadge(s.status)).catch(() => {});
+});
 
 async function readState() {
   const result = await chrome.storage.local.get(["recordingState"]);
@@ -139,17 +161,25 @@ function sanitizeStateForUi(state) {
   };
 }
 
-async function handleStartRecording(backendUrl) {
+async function handleStartRecording(options = {}) {
   const current = await readState();
   if (current.status === "recording") {
+    syncActionBadge("recording");
     return { ok: true, state: sanitizeStateForUi(current) };
   }
 
-  await ensureOffscreenDocument();
-  const audioStart = await sendToOffscreen({ type: "OFFSCREEN_START_RECORDING" });
-  if (!audioStart?.ok) {
-    await closeOffscreenDocumentIfExists();
-    return { ok: false, error: audioStart?.error || "Mikrofonaufnahme fehlgeschlagen." };
+  const useAudio =
+    typeof options?.recordAudio === "boolean"
+      ? options.recordAudio
+      : Boolean(current.recordAudio);
+
+  if (useAudio) {
+    await ensureOffscreenDocument();
+    const audioStart = await sendToOffscreen({ type: "OFFSCREEN_START_RECORDING" });
+    if (!audioStart?.ok) {
+      await closeOffscreenDocumentIfExists();
+      return { ok: false, error: audioStart?.error || "Mikrofonaufnahme fehlgeschlagen." };
+    }
   }
 
   const activeTab = await getActiveTab();
@@ -165,12 +195,15 @@ async function handleStartRecording(backendUrl) {
     sessionId,
     startedAtEpochMs,
     startUrl,
-    backendUrl: backendUrl || state.backendUrl || DEFAULT_BACKEND_URL,
-    micGranted: true,
+    backendUrl: options?.backendUrl || state.backendUrl || DEFAULT_BACKEND_URL,
+    recordAudio: useAudio,
+    micGranted: useAudio ? true : state.micGranted,
     events: [],
     lastBundleMeta: null,
     hasBufferedBundle: false,
   }));
+
+  syncActionBadge("recording");
 
   // Ensure content script is active in the current tab even if it was opened before extension reload
   if (activeTab?.id && activeTab.url && /^https?:/i.test(activeTab.url)) {
@@ -190,6 +223,7 @@ async function handleStartRecording(backendUrl) {
 async function handleStopRecording() {
   const current = await readState();
   if (current.status !== "recording") {
+    syncActionBadge(current.status);
     return { ok: false, error: "Aktuell läuft keine Aufnahme." };
   }
 
@@ -197,13 +231,17 @@ async function handleStopRecording() {
   await Promise.race([captureQueuePromise, sleep(1500)]);
 
   let audioResult = { mimeType: "audio/webm", audioBase64: "", sizeBytes: 0 };
-  try {
-    const res = await sendToOffscreen({ type: "OFFSCREEN_STOP_RECORDING" });
-    if (res?.ok) {
-      audioResult = res;
+  if (current.recordAudio || (await hasOffscreenDocument())) {
+    try {
+      const res = await sendToOffscreen({ type: "OFFSCREEN_STOP_RECORDING" });
+      if (res?.ok) {
+        audioResult = res;
+      }
+    } catch {
+      // Ignore if offscreen already closed
+    } finally {
+      await closeOffscreenDocumentIfExists();
     }
-  } finally {
-    await closeOffscreenDocumentIfExists();
   }
 
   const latestState = await readState();
@@ -243,6 +281,7 @@ async function handleStopRecording() {
     // Ignore storage quota overflow if long audio/many screenshots; inMemoryLastBundle remains available
   }
 
+  syncActionBadge("stopped");
   return { ok: true, bundle, state: sanitizeStateForUi(nextState) };
 }
 
@@ -345,19 +384,10 @@ function isUsernameField(meta = {}) {
   return /(user|username|benutzer|login|e-?mail|account)/i.test(hay);
 }
 
-function collectEventAssertions(bundle, evt) {
+function collectEventAssertions(_bundle, evt) {
   const assertions = [];
   if (evt.expectedAssertion?.trim()) {
     assertions.push(evt.expectedAssertion.trim());
-  }
-  for (const seg of bundle.transcriptSegments || []) {
-    if (
-      seg.matchedEventId === evt.eventId &&
-      seg.detectedAssertion &&
-      !assertions.includes(seg.detectedAssertion)
-    ) {
-      assertions.push(seg.detectedAssertion);
-    }
   }
   return assertions;
 }
@@ -754,7 +784,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message?.type === "GET_STATE") {
     readState()
-      .then((state) => sendResponse({ ok: true, state: sanitizeStateForUi(state) }))
+      .then((state) => {
+        syncActionBadge(state.status);
+        sendResponse({ ok: true, state: sanitizeStateForUi(state) });
+      })
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
   }
@@ -766,11 +799,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message?.type === "SET_FRAMEWORK") {
-    mutateState((state) => ({
-      ...state,
-      preferredFramework: message.framework || "playwright-ts",
-    }))
+  if (message?.type === "SET_RECORD_AUDIO") {
+    mutateState((state) => ({ ...state, recordAudio: Boolean(message.recordAudio) }))
       .then((state) => sendResponse({ ok: true, state: sanitizeStateForUi(state) }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
@@ -784,7 +814,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === "START_RECORDING") {
-    handleStartRecording(message.backendUrl)
+    handleStartRecording({
+      backendUrl: message.backendUrl,
+      recordAudio: message.recordAudio,
+    })
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
@@ -923,10 +956,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       error: null,
     };
     chrome.storage.local.remove(["lastFullBundle"]).catch(() => {});
+    syncActionBadge("idle");
     mutateState((state) => ({
       ...getDefaultState(),
       backendUrl: state.backendUrl,
-      preferredFramework: state.preferredFramework,
+      recordAudio: state.recordAudio,
       micGranted: state.micGranted,
     }))
       .then((state) => sendResponse({ ok: true, state: sanitizeStateForUi(state) }))

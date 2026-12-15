@@ -3,7 +3,6 @@ import {
   formatMs,
   generateBugReportMarkdown,
   generateTestCode,
-  parseManualTranscript,
 } from "./generator.js";
 
 const sessionMetaLine = document.getElementById("sessionMetaLine");
@@ -45,22 +44,12 @@ const stepPauseWrap = document.getElementById("stepPauseWrap");
 const stepPauseCheckbox = document.getElementById("stepPauseCheckbox");
 const stepPasswordHint = document.getElementById("stepPasswordHint");
 
+const audioBar = document.getElementById("audioBar");
 const audioPlayer = document.getElementById("audioPlayer");
-const noAudioNote = document.getElementById("noAudioNote");
 const audioTimeLabel = document.getElementById("audioTimeLabel");
-const inspectorTabGroup = document.getElementById("inspectorTabGroup");
-const inspectorTabBody = document.getElementById("inspectorTabBody");
-const transcriptTabBody = document.getElementById("transcriptTabBody");
 const screenshotContainer = document.getElementById("screenshotContainer");
 const selectorMetaGrid = document.getElementById("selectorMetaGrid");
 
-const insertTimestampBtn = document.getElementById("insertTimestampBtn");
-const transcriptTextarea = document.getElementById("transcriptTextarea");
-const segmentCountLabel = document.getElementById("segmentCountLabel");
-const syncTranscriptBtn = document.getElementById("syncTranscriptBtn");
-const segmentsList = document.getElementById("segmentsList");
-
-const frameworkTabGroup = document.getElementById("frameworkTabGroup");
 const generatedFilename = document.getElementById("generatedFilename");
 const testNameInput = document.getElementById("testNameInput");
 const parameterizeUsernameCheckbox = document.getElementById("parameterizeUsernameCheckbox");
@@ -76,7 +65,6 @@ let currentReplayState = null;
 let selectedEventId = null;
 let activePlaybackEventId = null;
 let currentFilter = "all";
-let currentFramework = "playwright-ts";
 let audioObjectUrl = null;
 let currentAudioMs = 0;
 
@@ -139,17 +127,18 @@ function setupAudioPlayer(bundle) {
     audioObjectUrl = null;
   }
 
-  if (bundle?.audioBase64) {
+  const hasAudio = Boolean(bundle?.audioBase64);
+  if (hasAudio) {
     const blob = base64ToBlob(bundle.audioBase64, bundle.audioMimeType || "audio/webm");
     audioObjectUrl = URL.createObjectURL(blob);
     audioPlayer.src = audioObjectUrl;
-    audioPlayer.hidden = false;
-    noAudioNote.hidden = true;
+    audioBar.hidden = false;
+    topDownloadAudioBtn.hidden = false;
     topDownloadAudioBtn.disabled = false;
   } else {
     audioPlayer.removeAttribute("src");
-    audioPlayer.hidden = true;
-    noAudioNote.hidden = false;
+    audioBar.hidden = true;
+    topDownloadAudioBtn.hidden = true;
     topDownloadAudioBtn.disabled = true;
   }
   currentAudioMs = 0;
@@ -160,7 +149,6 @@ function renderCodePreview() {
   if (!currentBundle) return;
   const result = generateTestCode(
     currentBundle,
-    currentFramework,
     testNameInput.value.trim(),
     getGeneratorOptions()
   );
@@ -325,21 +313,12 @@ function formatStepReplaySummary(stepRes) {
 function renderTimeline() {
   if (!currentBundle) return;
 
-  const segMap = new Map();
-  for (const seg of currentBundle.transcriptSegments || []) {
-    if (!seg.matchedEventId) continue;
-    const arr = segMap.get(seg.matchedEventId) || [];
-    arr.push(seg);
-    segMap.set(seg.matchedEventId, arr);
-  }
-
   const filtered = currentBundle.events.filter((evt) => {
     if (currentFilter === "click") return evt.eventType === "click";
     if (currentFilter === "input")
       return evt.eventType === "change" || evt.eventType === "input" || evt.eventType === "submit";
     if (currentFilter === "assertion") {
-      const matched = segMap.get(evt.eventId) || [];
-      return Boolean(evt.expectedAssertion?.trim() || matched.some((s) => s.detectedAssertion));
+      return Boolean(evt.expectedAssertion?.trim());
     }
     return true;
   });
@@ -354,13 +333,10 @@ function renderTimeline() {
   timelineList.innerHTML = filtered
     .map((evt, idx) => {
       const meta = evt.elementMeta || {};
-      const matchedSegs = segMap.get(evt.eventId) || [];
-      const hasAssertion = Boolean(
-        evt.expectedAssertion?.trim() || matchedSegs.some((s) => s.detectedAssertion)
-      );
+      const hasAssertion = Boolean(evt.expectedAssertion?.trim());
       const label =
         meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
-      const notePreview = evt.spokenNote || matchedSegs.map((s) => s.text).join(" ");
+      const notePreview = evt.spokenNote || "";
       const stepSummary = formatStepReplaySummary(stepResults[evt.eventId]);
 
       const cls = [
@@ -414,38 +390,6 @@ function renderTimeline() {
     .join("");
 }
 
-function renderSegments() {
-  const segs = currentBundle?.transcriptSegments || [];
-  segmentCountLabel.textContent = `${segs.length} Zeitsegmente synchronisiert`;
-
-  if (segs.length === 0) {
-    segmentsList.hidden = true;
-    segmentsList.innerHTML = "";
-    return;
-  }
-
-  segmentsList.hidden = false;
-  segmentsList.innerHTML = segs
-    .map(
-      (seg) => `
-      <div class="segment-item">
-        <button type="button" class="btn-secondary mono" data-seek-ms="${seg.startMs}" style="padding: 2px 7px; font-size: 11px;">
-          ${escapeHtml(formatMs(seg.startMs).slice(0, 5))}
-        </button>
-        <div>
-          <span>${escapeHtml(seg.text)}</span>
-          ${
-            seg.detectedAssertion
-              ? `<span style="color: #166534; font-weight: 600; margin-left: 6px;">(Assertion: „${escapeHtml(seg.detectedAssertion)}“)</span>`
-              : ""
-          }
-        </div>
-      </div>
-    `
-    )
-    .join("");
-}
-
 function loadBundleIntoUi(bundle) {
   currentBundle = bundle;
   overrideTempPasswordInput.value = "";
@@ -453,10 +397,11 @@ function loadBundleIntoUi(bundle) {
   if (!bundle) {
     emptyState.hidden = false;
     workbenchContainer.hidden = true;
+    topDownloadAudioBtn.hidden = true;
     topDownloadAudioBtn.disabled = true;
     topDownloadJsonBtn.disabled = true;
     topDownloadCodeBtn.disabled = true;
-    sessionMetaLine.textContent = "Ohne Server · 100 % lokal im Browser";
+    sessionMetaLine.textContent = "Ohne Server · Playwright TypeScript";
     return;
   }
 
@@ -467,18 +412,16 @@ function loadBundleIntoUi(bundle) {
 
   selectedEventId = bundle.events[0]?.eventId ?? null;
   testNameInput.value = bundle.sessionId || "walkthrough";
-  transcriptTextarea.value = bundle.manualTranscriptRaw || "";
   const startUrl = bundle.startUrl || bundle.events[0]?.url || "—";
   replayStartUrlLabel.textContent = `Start-URL: ${startUrl}`;
   sessionMetaLine.textContent = `${bundle.sessionId} · ${bundle.events.length} Events · ${formatMs(
     bundle.durationMs || 0
-  )} · Ohne Server`;
+  )} · Playwright TS`;
 
   setupAudioPlayer(bundle);
   renderReplayControls();
   renderTimeline();
   renderInspector();
-  renderSegments();
   renderCodePreview();
 }
 
@@ -590,7 +533,7 @@ timelineList.addEventListener("click", (event) => {
   if (!evt) return;
 
   selectedEventId = evt.eventId;
-  if (!audioPlayer.hidden) {
+  if (!audioBar.hidden) {
     audioPlayer.currentTime = Math.max(0, (evt.timestampMs || 0) / 1000);
   }
   renderTimeline();
@@ -646,28 +589,6 @@ eventFilterGroup.addEventListener("click", (event) => {
   renderTimeline();
 });
 
-inspectorTabGroup.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-tab]");
-  if (!btn) return;
-  const tab = btn.getAttribute("data-tab");
-  Array.from(inspectorTabGroup.querySelectorAll("button")).forEach((b) =>
-    b.classList.toggle("active", b === btn)
-  );
-  inspectorTabBody.hidden = tab !== "inspector";
-  transcriptTabBody.hidden = tab !== "transcript";
-});
-
-frameworkTabGroup.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-fw]");
-  if (!btn) return;
-  currentFramework = btn.getAttribute("data-fw") || "playwright-ts";
-  Array.from(frameworkTabGroup.querySelectorAll("button")).forEach((b) =>
-    b.classList.toggle("active", b === btn)
-  );
-  void sendBackgroundMessage({ type: "SET_FRAMEWORK", framework: currentFramework }).catch(() => {});
-  renderCodePreview();
-});
-
 testNameInput.addEventListener("input", () => {
   renderCodePreview();
 });
@@ -698,45 +619,10 @@ audioPlayer.addEventListener("timeupdate", () => {
   }
 });
 
-insertTimestampBtn.addEventListener("click", () => {
-  const marker = `[${formatMs(currentAudioMs).slice(0, 5)}] `;
-  const current = transcriptTextarea.value.trimEnd();
-  transcriptTextarea.value = current ? `${current}\n${marker}` : marker;
-  transcriptTextarea.focus();
-});
-
-syncTranscriptBtn.addEventListener("click", () => {
-  if (!currentBundle) return;
-  const raw = transcriptTextarea.value;
-  currentBundle.manualTranscriptRaw = raw;
-  currentBundle.transcriptSegments = parseManualTranscript(
-    raw,
-    currentBundle.events,
-    currentBundle.durationMs || 0
-  );
-  renderSegments();
-  renderTimeline();
-  renderCodePreview();
-  persistBundleToBackground();
-  showBanner("Transkript mit Zeitleiste synchronisiert.");
-});
-
-segmentsList.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-seek-ms]");
-  if (!btn) return;
-  const ms = Number(btn.getAttribute("data-seek-ms") || 0);
-  currentAudioMs = ms;
-  if (!audioPlayer.hidden) {
-    audioPlayer.currentTime = Math.max(0, ms / 1000);
-    void audioPlayer.play().catch(() => {});
-  }
-});
-
 function downloadCurrentCode() {
   if (!currentBundle) return;
   const generated = generateTestCode(
     currentBundle,
-    currentFramework,
     testNameInput.value.trim(),
     getGeneratorOptions()
   );
@@ -754,12 +640,11 @@ copyCodeBtn.addEventListener("click", async () => {
   if (!currentBundle) return;
   const generated = generateTestCode(
     currentBundle,
-    currentFramework,
     testNameInput.value.trim(),
     getGeneratorOptions()
   );
   await navigator.clipboard.writeText(generated.code);
-  showBanner("Testcode in die Zwischenablage kopiert.");
+  showBanner("Playwright-Code in die Zwischenablage kopiert.");
 });
 
 copyBugReportBtn.addEventListener("click", async () => {
@@ -821,18 +706,10 @@ emptyOpenJsonBtn.addEventListener("click", () => openJsonInput.click());
 
 async function init() {
   try {
-    const [stateRes, replayRes, bundleRes] = await Promise.all([
-      sendBackgroundMessage({ type: "GET_STATE" }),
+    const [replayRes, bundleRes] = await Promise.all([
       sendBackgroundMessage({ type: "GET_REPLAY_STATE" }),
       sendBackgroundMessage({ type: "GET_LAST_BUNDLE" }),
     ]);
-
-    if (stateRes?.ok && stateRes.state?.preferredFramework) {
-      currentFramework = stateRes.state.preferredFramework;
-      Array.from(frameworkTabGroup.querySelectorAll("button")).forEach((b) =>
-        b.classList.toggle("active", b.getAttribute("data-fw") === currentFramework)
-      );
-    }
 
     if (replayRes?.ok && replayRes.replayState) {
       currentReplayState = replayRes.replayState;
