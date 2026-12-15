@@ -13,7 +13,7 @@ const PORT = Number(process.env.PORT || 3000);
 const ROOT_DIR = process.cwd();
 const RECORDINGS_DIR = path.join(ROOT_DIR, "recordings");
 const GENERATED_TESTS_DIR = path.join(ROOT_DIR, "generated_tests");
-const EXTENSION_DIR = path.join(ROOT_DIR, "voice-test-recorder", "extension");
+const EXTENSION_DIR = path.join(ROOT_DIR, "extension");
 
 function ensureDirs(): void {
   fs.mkdirSync(RECORDINGS_DIR, { recursive: true });

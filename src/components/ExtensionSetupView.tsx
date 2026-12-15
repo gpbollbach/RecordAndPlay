@@ -85,7 +85,7 @@ export const ExtensionSetupView: React.FC = () => {
             <div>
               <div className="font-semibold text-slate-900">ZIP entpacken oder Projektordner öffnen</div>
               <p className="text-slate-600 mt-0.5">
-                Entpacke <code className="font-mono">recordandplay-extension.zip</code> in einen lokalen Ordner (im Repository liegt sie ebenfalls unter <code className="font-mono">voice-test-recorder/extension/</code>).
+                Entpacke <code className="font-mono">recordandplay-extension.zip</code> in einen lokalen Ordner (im Repository liegt sie ebenfalls unter <code className="font-mono">extension/</code>).
               </p>
             </div>
           </li>
