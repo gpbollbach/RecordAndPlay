@@ -1114,6 +1114,9 @@ export function generateStandaloneReviewHtml(session, options = {}) {
               if (annotCount > 0) {
                 flags.push(annotCount === 1 ? "Markierung" : annotCount + " Markierungen");
               }
+              if (Array.isArray(evt.redactedShots) && evt.redactedShots.length > 0) {
+                flags.push("Bild geschwärzt");
+              }
               if (evt.value === "***MASKED***") flags.push("Maskiert");
               if (evt.expectedAssertion && String(evt.expectedAssertion).trim()) flags.push("Assertion");
               if (evt.pauseBeforeInput) flags.push("Pause");

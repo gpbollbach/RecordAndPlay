@@ -75,6 +75,13 @@ let activeAnnotColor = "#dc2626";
 let showAnnotations = true;
 let activeDrawSession = null;
 
+let isMaskMode = false;
+let activeMaskStyle = "solid";
+let pendingMasks = [];
+let activeMaskId = null;
+let activeMaskOp = null;
+let isApplyingMasks = false;
+
 const ANNOT_COLORS = [
   { hex: "#dc2626", label: "Rot" },
   { hex: "#d97706", label: "Orange" },
@@ -90,6 +97,14 @@ function clampPct(value) {
   const num = Number(value);
   if (!Number.isFinite(num)) return 0;
   return Math.min(100, Math.max(0, Math.round(num * 100) / 100));
+}
+
+function clampBetween(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function roundPct(value) {
+  return Math.round(value * 100) / 100;
 }
 
 function resolveEventShot(evt) {
@@ -123,6 +138,11 @@ function getShotAnnotations(evt, mode) {
   });
 }
 
+function getShotPendingMasks(evt, mode) {
+  if (!evt) return [];
+  return pendingMasks.filter((m) => m.eventId === evt.eventId && m.target === mode);
+}
+
 function renderAnnotBoxHtml(ann, idx) {
   const color = normalizeAnnotColor(ann.color);
   const x = clampPct(ann.xPct);
@@ -146,6 +166,153 @@ function renderAnnotBoxHtml(ann, idx) {
       >${escapeHtml(tagText)}</span>
     </div>
   `;
+}
+
+function renderMaskBoxHtml(mask, isActive) {
+  const x = clampPct(mask.xPct);
+  const y = clampPct(mask.yPct);
+  const w = clampPct(mask.wPct);
+  const h = clampPct(mask.hPct);
+  const styleCls = mask.style === "pixelate" ? "style-pixelate" : "style-solid";
+  const handlesHtml = isActive
+    ? `
+      <button type="button" class="mask-handle mask-handle-nw" data-mask-handle="nw" aria-label="Ecke oben links anpassen"></button>
+      <button type="button" class="mask-handle mask-handle-n" data-mask-handle="n" aria-label="Kante oben anpassen"></button>
+      <button type="button" class="mask-handle mask-handle-ne" data-mask-handle="ne" aria-label="Ecke oben rechts anpassen"></button>
+      <button type="button" class="mask-handle mask-handle-e" data-mask-handle="e" aria-label="Kante rechts anpassen"></button>
+      <button type="button" class="mask-handle mask-handle-se" data-mask-handle="se" aria-label="Ecke unten rechts anpassen"></button>
+      <button type="button" class="mask-handle mask-handle-s" data-mask-handle="s" aria-label="Kante unten anpassen"></button>
+      <button type="button" class="mask-handle mask-handle-sw" data-mask-handle="sw" aria-label="Ecke unten links anpassen"></button>
+      <button type="button" class="mask-handle mask-handle-w" data-mask-handle="w" aria-label="Kante links anpassen"></button>
+      <button type="button" class="mask-remove-btn" data-mask-delete-id="${escapeHtml(mask.id)}" title="Maske entfernen" aria-label="Maske entfernen">×</button>
+    `
+    : "";
+
+  return `
+    <div
+      class="mask-box ${styleCls} ${isActive ? "active" : ""}"
+      data-mask-id="${escapeHtml(mask.id)}"
+      style="left: ${x}%; top: ${y}%; width: ${w}%; height: ${h}%;"
+    >${handlesHtml}</div>
+  `;
+}
+
+function detectImageMimeFromDataUrl(dataUrl) {
+  const match = String(dataUrl || "").match(/^data:(image\/(?:png|webp|jpeg|jpg));base64,/i);
+  if (!match) return "image/jpeg";
+  const mime = match[1].toLowerCase();
+  return mime === "image/jpg" ? "image/jpeg" : mime;
+}
+
+function bakeMasksIntoDataUrl(dataUrl, masks) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          reject(new Error("Screenshot-Auflösung ungültig."));
+          return;
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas-Kontext konnte nicht erstellt werden."));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+
+        for (const mask of masks) {
+          const rx = Math.max(0, Math.floor((clampPct(mask.xPct) / 100) * w));
+          const ry = Math.max(0, Math.floor((clampPct(mask.yPct) / 100) * h));
+          const rw = Math.min(w - rx, Math.ceil((clampPct(mask.wPct) / 100) * w));
+          const rh = Math.min(h - ry, Math.ceil((clampPct(mask.hPct) / 100) * h));
+          if (rw <= 0 || rh <= 0) continue;
+
+          if (mask.style === "pixelate") {
+            const blockSize = Math.max(16, Math.round(Math.max(w, h) / 45));
+            const cols = Math.max(1, Math.round(rw / blockSize));
+            const rows = Math.max(1, Math.round(rh / blockSize));
+            const tmp = document.createElement("canvas");
+            tmp.width = cols;
+            tmp.height = rows;
+            const tctx = tmp.getContext("2d");
+            if (tctx) {
+              tctx.imageSmoothingEnabled = true;
+              tctx.drawImage(canvas, rx, ry, rw, rh, 0, 0, cols, rows);
+              ctx.save();
+              ctx.imageSmoothingEnabled = false;
+              ctx.drawImage(tmp, 0, 0, cols, rows, rx, ry, rw, rh);
+              ctx.restore();
+            } else {
+              ctx.fillStyle = "#09090b";
+              ctx.fillRect(rx, ry, rw, rh);
+            }
+          } else {
+            ctx.fillStyle = "#09090b";
+            ctx.fillRect(rx, ry, rw, rh);
+          }
+        }
+
+        const mime = detectImageMimeFromDataUrl(dataUrl);
+        const out =
+          mime === "image/jpeg" || mime === "image/webp"
+            ? canvas.toDataURL(mime, 0.86)
+            : canvas.toDataURL("image/png");
+        resolve(out);
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = () => reject(new Error("Screenshot konnte nicht dekodiert werden."));
+    img.src = dataUrl;
+  });
+}
+
+async function applyPendingMasksForShot(evt, mode) {
+  if (!evt || isApplyingMasks) return;
+  const masks = getShotPendingMasks(evt, mode);
+  if (masks.length === 0) return;
+
+  const src = mode === "post" ? evt.postScreenshotDataUrl : evt.screenshotDataUrl;
+  if (!src) return;
+
+  isApplyingMasks = true;
+  renderInspector();
+
+  try {
+    const redactedDataUrl = await bakeMasksIntoDataUrl(src, masks);
+    if (mode === "post") {
+      evt.postScreenshotDataUrl = redactedDataUrl;
+    } else {
+      evt.screenshotDataUrl = redactedDataUrl;
+    }
+    if (!Array.isArray(evt.redactedShots)) {
+      evt.redactedShots = [];
+    }
+    if (!evt.redactedShots.includes(mode)) {
+      evt.redactedShots.push(mode);
+    }
+
+    const appliedIds = new Set(masks.map((m) => m.id));
+    pendingMasks = pendingMasks.filter((m) => !appliedIds.has(m.id));
+    if (appliedIds.has(activeMaskId)) {
+      activeMaskId = null;
+    }
+    isMaskMode = false;
+
+    persistBundleToBackground();
+    renderTimeline();
+    showBanner("Bereich dauerhaft aus dem Screenshot entfernt.");
+  } catch (err) {
+    showBanner(err?.message || "Schwärzung fehlgeschlagen.");
+  } finally {
+    isApplyingMasks = false;
+    renderInspector();
+  }
 }
 
 function sendBackgroundMessage(message) {
@@ -327,9 +494,10 @@ function renderInspector() {
         : "";
 
     const shotAnnotations = getShotAnnotations(evt, activeMode);
+    const shotMasks = getShotPendingMasks(evt, activeMode);
     const colorButtonsHtml = ANNOT_COLORS.map((c) => {
-      const isSelected = activeAnnotColor === c.hex;
-      return `<button type="button" class="annot-color-btn ${isSelected ? "active" : ""}" data-annot-color="${c.hex}" style="background: ${c.hex};" title="Farbe: ${c.label}" aria-label="Markierungsfarbe ${c.label}"></button>`;
+      const isSelected = activeAnnotColor === c.hex && isAnnotDrawMode;
+      return `<button type="button" class="annot-color-btn ${isSelected ? "active" : ""}" data-annot-color="${c.hex}" style="background: ${c.hex};" title="Markierungsfarbe: ${c.label}" aria-label="Markierungsfarbe ${c.label}"></button>`;
     }).join("");
 
     const annotToolbarHtml = `
@@ -339,11 +507,16 @@ function renderInspector() {
             type="button"
             class="btn-secondary ${isAnnotDrawMode ? "btn-annot-active" : ""}"
             data-annot-action="toggle-draw"
-          >${isAnnotDrawMode ? "Zeichnen beenden" : "Kasten zeichnen"}</button>
+          >${isAnnotDrawMode ? "Markieren beenden" : "Kasten zeichnen"}</button>
           ${colorButtonsHtml}
+          <button
+            type="button"
+            class="btn-secondary ${isMaskMode ? "btn-mask-active" : ""}"
+            data-mask-action="toggle-mask"
+          >${isMaskMode ? "Maskieren beenden" : "Inhalt maskieren"}</button>
           ${
             isAnnotDrawMode
-              ? `<span class="annot-draw-hint">Auf dem Screenshot ziehen</span>`
+              ? `<span class="annot-draw-hint">Markierung aufziehen</span>`
               : ""
           }
         </div>
@@ -364,17 +537,66 @@ function renderInspector() {
       </div>
     `;
 
+    const maskBarHtml =
+      isMaskMode || shotMasks.length > 0
+        ? `
+          <div class="mask-bar">
+            <div class="annot-toolbar-group">
+              <span class="screenshot-mode-label">Maskierung:</span>
+              <div class="segmented" role="group" aria-label="Maskierungsart">
+                <button type="button" data-mask-style="solid" class="${activeMaskStyle === "solid" ? "active" : ""}">Schwarz</button>
+                <button type="button" data-mask-style="pixelate" class="${activeMaskStyle === "pixelate" ? "active" : ""}">Verpixelt</button>
+              </div>
+              <span class="annot-draw-hint">
+                ${
+                  shotMasks.length === 0
+                    ? "Bereich auf dem Screenshot ziehen — Kasten danach frei verschieben &amp; skalieren"
+                    : `${shotMasks.length} ${shotMasks.length === 1 ? "Bereich" : "Bereiche"} bereit (Größe über Ecken/Kanten anpassbar)`
+                }
+              </span>
+            </div>
+            ${
+              shotMasks.length > 0
+                ? `
+                  <div class="annot-toolbar-group">
+                    <button
+                      type="button"
+                      class="btn-mask-apply"
+                      data-mask-action="apply-masks"
+                      ${isApplyingMasks ? "disabled" : ""}
+                    >${isApplyingMasks ? "Wird geschwärzt..." : `Dauerhaft anwenden (${shotMasks.length})`}</button>
+                    <button
+                      type="button"
+                      class="btn-secondary"
+                      data-mask-action="clear-masks"
+                      ${isApplyingMasks ? "disabled" : ""}
+                    >Verwerfen</button>
+                  </div>
+                `
+                : ""
+            }
+          </div>
+        `
+        : "";
+
     const boxesHtml = shotAnnotations.map((ann, i) => renderAnnotBoxHtml(ann, i)).join("");
+    const masksHtml = shotMasks
+      .map((m) => renderMaskBoxHtml(m, m.id === activeMaskId))
+      .join("");
     const layerHidden = !showAnnotations && !isAnnotDrawMode;
 
     const stageHtml = `
       <div class="annot-stage-wrap">
-        <div class="annot-stage ${isAnnotDrawMode ? "drawing" : ""}" id="annotStage">
+        <div class="annot-stage ${isAnnotDrawMode || isMaskMode ? "drawing" : ""}" id="annotStage">
           <img src="${escapeHtml(activeSrc)}" alt="Screenshot bei ${escapeHtml(formatMs(evt.timestampMs))}" draggable="false" />
           <div class="annot-layer" id="annotLayer" ${layerHidden ? "hidden" : ""}>
             ${showAnnotations ? boxesHtml : ""}
           </div>
+          <div class="mask-layer ${isMaskMode ? "mask-drawing" : ""}" id="maskLayer">
+            ${masksHtml}
+          </div>
           <div class="annot-draft" id="annotDraftBox" hidden></div>
+          <div class="mask-draft" id="maskDraftBox" hidden></div>
         </div>
       </div>
     `;
@@ -411,7 +633,7 @@ function renderInspector() {
         `
         : "";
 
-    screenshotContainer.innerHTML = `${switchBarHtml}${annotToolbarHtml}${stageHtml}${listHtml}`;
+    screenshotContainer.innerHTML = `${switchBarHtml}${annotToolbarHtml}${maskBarHtml}${stageHtml}${listHtml}`;
   } else {
     screenshotContainer.innerHTML = `<div class="screenshot-empty">Kein Screenshot für diesen Schritt gespeichert.</div>`;
   }
@@ -544,6 +766,9 @@ function renderTimeline() {
       if (annotCount > 0) {
         flags.push(annotCount === 1 ? "Markierung" : `${annotCount} Markierungen`);
       }
+      if (Array.isArray(evt.redactedShots) && evt.redactedShots.length > 0) {
+        flags.push("Bild geschwärzt");
+      }
       if (evt.value === "***MASKED***") flags.push("Maskiert");
       if (hasAssertion) flags.push("Assertion");
       if (evt.pauseBeforeInput) flags.push("Pause");
@@ -588,6 +813,11 @@ function renderTimeline() {
 
 function loadBundleIntoUi(bundle) {
   currentBundle = bundle;
+  pendingMasks = [];
+  activeMaskId = null;
+  activeMaskOp = null;
+  isMaskMode = false;
+  isAnnotDrawMode = false;
   overrideTempPasswordInput.value = "";
 
   if (!bundle) {
@@ -733,7 +963,51 @@ screenshotContainer.addEventListener("click", (event) => {
     const mode = shotBtn.getAttribute("data-shot-mode");
     if (mode === "pre" || mode === "post") {
       shotModeByEventId[selectedEventId] = mode;
+      activeMaskId = null;
       renderInspector();
+    }
+    return;
+  }
+
+  const maskDeleteBtn = event.target.closest("[data-mask-delete-id]");
+  if (maskDeleteBtn) {
+    const delId = maskDeleteBtn.getAttribute("data-mask-delete-id");
+    pendingMasks = pendingMasks.filter((m) => m.id !== delId);
+    if (activeMaskId === delId) activeMaskId = null;
+    renderInspector();
+    return;
+  }
+
+  const maskStyleBtn = event.target.closest("[data-mask-style]");
+  if (maskStyleBtn) {
+    const nextStyle = maskStyleBtn.getAttribute("data-mask-style") === "pixelate" ? "pixelate" : "solid";
+    activeMaskStyle = nextStyle;
+    if (activeMaskId) {
+      const targetMask = pendingMasks.find((m) => m.id === activeMaskId);
+      if (targetMask) targetMask.style = nextStyle;
+    }
+    renderInspector();
+    return;
+  }
+
+  const maskActionBtn = event.target.closest("[data-mask-action]");
+  if (maskActionBtn) {
+    const action = maskActionBtn.getAttribute("data-mask-action");
+    const { activeMode } = resolveEventShot(evt);
+    if (action === "toggle-mask") {
+      isMaskMode = !isMaskMode;
+      if (isMaskMode) {
+        isAnnotDrawMode = false;
+      }
+      renderInspector();
+    } else if (action === "clear-masks") {
+      pendingMasks = pendingMasks.filter(
+        (m) => !(m.eventId === evt.eventId && m.target === activeMode)
+      );
+      activeMaskId = null;
+      renderInspector();
+    } else if (action === "apply-masks") {
+      void applyPendingMasksForShot(evt, activeMode);
     }
     return;
   }
@@ -742,6 +1016,7 @@ screenshotContainer.addEventListener("click", (event) => {
   if (colorBtn) {
     activeAnnotColor = normalizeAnnotColor(colorBtn.getAttribute("data-annot-color"));
     isAnnotDrawMode = true;
+    isMaskMode = false;
     showAnnotations = true;
     renderInspector();
     return;
@@ -752,7 +1027,10 @@ screenshotContainer.addEventListener("click", (event) => {
     const action = actionBtn.getAttribute("data-annot-action");
     if (action === "toggle-draw") {
       isAnnotDrawMode = !isAnnotDrawMode;
-      if (isAnnotDrawMode) showAnnotations = true;
+      if (isAnnotDrawMode) {
+        isMaskMode = false;
+        showAnnotations = true;
+      }
       renderInspector();
     } else if (action === "toggle-visible") {
       showAnnotations = !showAnnotations;
@@ -808,15 +1086,128 @@ screenshotContainer.addEventListener("input", (event) => {
 });
 
 screenshotContainer.addEventListener("pointerdown", (event) => {
-  if (!isAnnotDrawMode || event.button !== 0) return;
+  if (event.button !== 0 || !currentBundle || !selectedEventId) return;
+  const evt = currentBundle.events.find((e) => e.eventId === selectedEventId);
+  if (!evt) return;
+
+  const maskLayer = event.target.closest("#maskLayer");
+  if (maskLayer) {
+    if (event.target.closest("[data-mask-delete-id]")) return;
+
+    const stage = maskLayer.closest("#annotStage");
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const handleEl = event.target.closest("[data-mask-handle]");
+    if (handleEl) {
+      const boxEl = handleEl.closest("[data-mask-id]");
+      const maskId = boxEl?.getAttribute("data-mask-id");
+      const mask = pendingMasks.find((m) => m.id === maskId);
+      if (!boxEl || !mask) return;
+      event.preventDefault();
+      try {
+        maskLayer.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore pointer capture errors
+      }
+      activeMaskOp = {
+        kind: "resize-mask",
+        dir: handleEl.getAttribute("data-mask-handle"),
+        pointerId: event.pointerId,
+        maskId: mask.id,
+        boxEl,
+        layer: maskLayer,
+        stageRect: rect,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        orig: {
+          xPct: mask.xPct,
+          yPct: mask.yPct,
+          wPct: mask.wPct,
+          hPct: mask.hPct,
+        },
+        needsFocusRender: false,
+      };
+      return;
+    }
+
+    const boxEl = event.target.closest("[data-mask-id]");
+    if (boxEl) {
+      const maskId = boxEl.getAttribute("data-mask-id");
+      const mask = pendingMasks.find((m) => m.id === maskId);
+      if (!mask) return;
+      const needsFocusRender = activeMaskId !== mask.id;
+      activeMaskId = mask.id;
+      activeMaskStyle = mask.style === "pixelate" ? "pixelate" : "solid";
+      event.preventDefault();
+      try {
+        maskLayer.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore pointer capture errors
+      }
+      activeMaskOp = {
+        kind: "move-mask",
+        pointerId: event.pointerId,
+        maskId: mask.id,
+        boxEl,
+        layer: maskLayer,
+        stageRect: rect,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        orig: {
+          xPct: mask.xPct,
+          yPct: mask.yPct,
+          wPct: mask.wPct,
+          hPct: mask.hPct,
+        },
+        needsFocusRender,
+      };
+      return;
+    }
+
+    if (isMaskMode) {
+      const maskDraftEl = stage.querySelector("#maskDraftBox");
+      if (!maskDraftEl) return;
+      const startX = clampPct(((event.clientX - rect.left) / rect.width) * 100);
+      const startY = clampPct(((event.clientY - rect.top) / rect.height) * 100);
+      const { activeMode } = resolveEventShot(evt);
+      event.preventDefault();
+      try {
+        maskLayer.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore pointer capture errors
+      }
+      activeMaskOp = {
+        kind: "draw-mask",
+        pointerId: event.pointerId,
+        eventId: evt.eventId,
+        target: activeMode,
+        layer: maskLayer,
+        draftEl: maskDraftEl,
+        stageRect: rect,
+        startX,
+        startY,
+        curX: startX,
+        curY: startY,
+      };
+      maskDraftEl.style.left = `${startX}%`;
+      maskDraftEl.style.top = `${startY}%`;
+      maskDraftEl.style.width = "0%";
+      maskDraftEl.style.height = "0%";
+      maskDraftEl.style.background =
+        activeMaskStyle === "pixelate" ? "rgba(79, 70, 229, 0.28)" : "rgba(9, 9, 11, 0.72)";
+      maskDraftEl.hidden = false;
+      return;
+    }
+  }
+
+  if (!isAnnotDrawMode) return;
   const layer = event.target.closest("#annotLayer");
-  if (!layer || !currentBundle || !selectedEventId) return;
+  if (!layer) return;
   const stage = layer.closest("#annotStage");
   const draftEl = stage ? stage.querySelector("#annotDraftBox") : null;
   if (!stage || !draftEl) return;
-
-  const evt = currentBundle.events.find((e) => e.eventId === selectedEventId);
-  if (!evt) return;
 
   const rect = stage.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
@@ -856,6 +1247,68 @@ screenshotContainer.addEventListener("pointerdown", (event) => {
 });
 
 screenshotContainer.addEventListener("pointermove", (event) => {
+  if (activeMaskOp && event.pointerId === activeMaskOp.pointerId) {
+    const op = activeMaskOp;
+    if (op.kind === "draw-mask") {
+      const curX = clampPct(((event.clientX - op.stageRect.left) / op.stageRect.width) * 100);
+      const curY = clampPct(((event.clientY - op.stageRect.top) / op.stageRect.height) * 100);
+      op.curX = curX;
+      op.curY = curY;
+      op.draftEl.style.left = `${Math.min(op.startX, curX)}%`;
+      op.draftEl.style.top = `${Math.min(op.startY, curY)}%`;
+      op.draftEl.style.width = `${Math.abs(curX - op.startX)}%`;
+      op.draftEl.style.height = `${Math.abs(curY - op.startY)}%`;
+      return;
+    }
+
+    const mask = pendingMasks.find((m) => m.id === op.maskId);
+    if (!mask) return;
+    const dxPct = ((event.clientX - op.startClientX) / op.stageRect.width) * 100;
+    const dyPct = ((event.clientY - op.startClientY) / op.stageRect.height) * 100;
+
+    if (op.kind === "move-mask") {
+      const newX = roundPct(clampBetween(op.orig.xPct + dxPct, 0, 100 - op.orig.wPct));
+      const newY = roundPct(clampBetween(op.orig.yPct + dyPct, 0, 100 - op.orig.hPct));
+      mask.xPct = newX;
+      mask.yPct = newY;
+      op.boxEl.style.left = `${newX}%`;
+      op.boxEl.style.top = `${newY}%`;
+      return;
+    }
+
+    if (op.kind === "resize-mask") {
+      const minSize = 1.5;
+      let left = op.orig.xPct;
+      let top = op.orig.yPct;
+      let right = op.orig.xPct + op.orig.wPct;
+      let bottom = op.orig.yPct + op.orig.hPct;
+
+      if (op.dir.includes("w")) {
+        left = clampBetween(op.orig.xPct + dxPct, 0, right - minSize);
+      }
+      if (op.dir.includes("e")) {
+        right = clampBetween(op.orig.xPct + op.orig.wPct + dxPct, left + minSize, 100);
+      }
+      if (op.dir.includes("n")) {
+        top = clampBetween(op.orig.yPct + dyPct, 0, bottom - minSize);
+      }
+      if (op.dir.includes("s")) {
+        bottom = clampBetween(op.orig.yPct + op.orig.hPct + dyPct, top + minSize, 100);
+      }
+
+      mask.xPct = roundPct(left);
+      mask.yPct = roundPct(top);
+      mask.wPct = roundPct(right - left);
+      mask.hPct = roundPct(bottom - top);
+
+      op.boxEl.style.left = `${mask.xPct}%`;
+      op.boxEl.style.top = `${mask.yPct}%`;
+      op.boxEl.style.width = `${mask.wPct}%`;
+      op.boxEl.style.height = `${mask.hPct}%`;
+      return;
+    }
+  }
+
   if (!activeDrawSession || event.pointerId !== activeDrawSession.pointerId) return;
   const { stageRect, startX, startY, draftEl } = activeDrawSession;
   const curX = clampPct(((event.clientX - stageRect.left) / stageRect.width) * 100);
@@ -874,7 +1327,50 @@ screenshotContainer.addEventListener("pointermove", (event) => {
   draftEl.style.height = `${height}%`;
 });
 
+function finishMaskOp(event, cancelled = false) {
+  if (!activeMaskOp || event.pointerId !== activeMaskOp.pointerId) return false;
+  const op = activeMaskOp;
+  activeMaskOp = null;
+
+  try {
+    op.layer.releasePointerCapture(event.pointerId);
+  } catch {
+    // Ignore pointer capture errors
+  }
+
+  if (op.kind === "draw-mask") {
+    op.draftEl.hidden = true;
+    if (cancelled || !currentBundle) return true;
+    const xPct = clampPct(Math.min(op.startX, op.curX));
+    const yPct = clampPct(Math.min(op.startY, op.curY));
+    const wPct = clampPct(Math.abs(op.curX - op.startX));
+    const hPct = clampPct(Math.abs(op.curY - op.startY));
+    if (wPct < 1.5 || hPct < 1.5) return true;
+
+    const newMask = {
+      id: `mask_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      eventId: op.eventId,
+      target: op.target,
+      xPct,
+      yPct,
+      wPct,
+      hPct,
+      style: activeMaskStyle === "pixelate" ? "pixelate" : "solid",
+    };
+    pendingMasks.push(newMask);
+    activeMaskId = newMask.id;
+    renderInspector();
+    return true;
+  }
+
+  if (op.needsFocusRender) {
+    renderInspector();
+  }
+  return true;
+}
+
 function finishAnnotDraw(event, cancelled = false) {
+  if (finishMaskOp(event, cancelled)) return;
   if (!activeDrawSession || event.pointerId !== activeDrawSession.pointerId) return;
   const session = activeDrawSession;
   activeDrawSession = null;
@@ -920,6 +1416,21 @@ function finishAnnotDraw(event, cancelled = false) {
 screenshotContainer.addEventListener("pointerup", (event) => finishAnnotDraw(event, false));
 screenshotContainer.addEventListener("pointercancel", (event) => finishAnnotDraw(event, true));
 
+document.addEventListener("keydown", (event) => {
+  if (!activeMaskId || !currentBundle) return;
+  const tag = event.target?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (event.key === "Delete" || event.key === "Backspace") {
+    const before = pendingMasks.length;
+    pendingMasks = pendingMasks.filter((m) => m.id !== activeMaskId);
+    if (pendingMasks.length !== before) {
+      event.preventDefault();
+      activeMaskId = null;
+      renderInspector();
+    }
+  }
+});
+
 timelineList.addEventListener("click", (event) => {
   const btn = event.target.closest("[data-event-id]");
   if (!btn || !currentBundle) return;
@@ -928,6 +1439,7 @@ timelineList.addEventListener("click", (event) => {
   if (!evt) return;
 
   selectedEventId = evt.eventId;
+  activeMaskId = null;
   if (!audioBar.hidden) {
     audioPlayer.currentTime = Math.max(0, (evt.timestampMs || 0) / 1000);
   }
@@ -1066,8 +1578,21 @@ topDownloadAudioBtn.addEventListener("click", () => {
   triggerDownload(blob, `audio-${currentBundle.sessionId || Date.now()}.webm`);
 });
 
+function ensureNoPendingMasksBeforeExport() {
+  if (pendingMasks.length === 0) return true;
+  const first = pendingMasks[0];
+  selectedEventId = first.eventId;
+  shotModeByEventId[first.eventId] = first.target;
+  activeMaskId = first.id;
+  renderTimeline();
+  renderInspector();
+  showBanner("Bitte offene Maskierung zuerst über ‚Dauerhaft anwenden‘ ins Bild übernehmen oder verwerfen.");
+  return false;
+}
+
 topDownloadJsonBtn.addEventListener("click", () => {
   if (!currentBundle) return;
+  if (!ensureNoPendingMasksBeforeExport()) return;
   triggerDownload(
     new Blob([JSON.stringify(currentBundle, null, 2)], { type: "application/json" }),
     `session-${currentBundle.sessionId || Date.now()}.json`
@@ -1076,6 +1601,7 @@ topDownloadJsonBtn.addEventListener("click", () => {
 
 topDownloadHtmlBtn.addEventListener("click", () => {
   if (!currentBundle) return;
+  if (!ensureNoPendingMasksBeforeExport()) return;
   const html = generateStandaloneReviewHtml(currentBundle, {
     customTestName: testNameInput.value.trim(),
     parameterizeUsername: Boolean(parameterizeUsernameCheckbox.checked),

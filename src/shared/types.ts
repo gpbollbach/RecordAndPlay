@@ -35,6 +35,7 @@ export interface RecordedEvent {
   screenshotDataUrl?: string | null;
   postScreenshotDataUrl?: string | null;
   annotations?: ScreenshotAnnotation[];
+  redactedShots?: ("pre" | "post")[];
   spokenNote?: string;
   expectedAssertion?: string;
 }
