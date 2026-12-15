@@ -182,6 +182,24 @@ export function generateBugReportMarkdown(session, replayState = null) {
     if (evt.expectedAssertion?.trim()) {
       lines.push(`   - Erwartet: "${evt.expectedAssertion.trim()}"`);
     }
+    const validAnnots = Array.isArray(evt.annotations)
+      ? evt.annotations.filter(
+          (a) => a && Number.isFinite(Number(a.wPct)) && Number.isFinite(Number(a.hPct))
+        )
+      : [];
+    if (validAnnots.length > 0) {
+      const labeled = validAnnots.filter((a) => a.label && String(a.label).trim());
+      if (labeled.length > 0) {
+        labeled.forEach((ann) => {
+          const targetText = ann.target === "post" ? "Nachher" : "Vorher";
+          lines.push(`   - Markierung (${targetText}): "${String(ann.label).trim()}"`);
+        });
+      } else {
+        lines.push(
+          `   - Markierungen im Screenshot: ${validAnnots.length} ${validAnnots.length === 1 ? "Kasten" : "Kästen"}`
+        );
+      }
+    }
     if (stepRes && stepRes.status !== "pending") {
       const statusText =
         stepRes.status === "passed"
@@ -601,13 +619,61 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         font-weight: 600;
         color: #475569;
       }
-      .screenshot-frame img {
+      .annot-stage-wrap {
+        padding: 10px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        background: #f1f5f9;
+      }
+      .annot-stage {
+        position: relative;
+        display: inline-block;
+        max-width: 100%;
+        line-height: 0;
+        user-select: none;
+      }
+      .annot-stage img {
         max-width: 100%;
         max-height: 360px;
-        object-fit: contain;
+        width: auto;
+        height: auto;
         display: block;
-        margin: 0 auto;
         cursor: zoom-in;
+      }
+      .annot-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .annot-box {
+        position: absolute;
+        border: 2.5px solid #dc2626;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.04);
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+        pointer-events: none;
+      }
+      .annot-tag {
+        position: absolute;
+        left: -1px;
+        top: -1px;
+        transform: translateY(-100%);
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1.25;
+        padding: 2px 6px;
+        border-radius: 3px 3px 3px 0;
+        white-space: nowrap;
+        max-width: 240px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+      }
+      .annot-tag.inside-top {
+        transform: none;
+        border-radius: 0 0 3px 0;
       }
       .screenshot-empty { padding: 40px 16px; font-size: 12px; color: var(--muted); }
       .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -660,10 +726,19 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         font-size: 13px;
         flex-wrap: wrap;
       }
-      .lightbox img {
+      .lightbox-stage {
+        position: relative;
+        display: inline-block;
+        line-height: 0;
         max-width: 94vw;
         max-height: 82vh;
-        object-fit: contain;
+      }
+      .lightbox img {
+        display: block;
+        max-width: 94vw;
+        max-height: 82vh;
+        width: auto;
+        height: auto;
         border-radius: 8px;
         background: #ffffff;
         box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
@@ -818,13 +893,17 @@ export function generateStandaloneReviewHtml(session, options = {}) {
     <div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Screenshot-Zoom">
       <div class="lightbox-bar">
         <span id="lightboxCaption" class="mono"></span>
-        <div style="display: flex; align-items: center; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <button id="lbToggleAnnotBtn" class="btn-secondary" type="button" hidden>Markierungen ausblenden</button>
           <button id="lbPrevBtn" class="btn-secondary" type="button">Vorheriger</button>
           <button id="lbNextBtn" class="btn-secondary" type="button">Nächster</button>
           <button id="lbCloseBtn" class="btn-primary" type="button">Schließen (Esc)</button>
         </div>
       </div>
-      <img id="lightboxImg" src="" alt="Vergrößerter Screenshot" />
+      <div class="lightbox-stage">
+        <img id="lightboxImg" src="" alt="Vergrößerter Screenshot" />
+        <div id="lightboxAnnotLayer" class="annot-layer"></div>
+      </div>
     </div>
 
     <script type="application/json" id="voicetest-export-data">${safeJson}</script>
@@ -843,6 +922,8 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         var currentFilter = "all";
         var currentArtifact = "code";
         var shotModeByEventId = {};
+        var showAnnotations = true;
+        var ALLOWED_ANNOT_COLORS = ["#dc2626", "#d97706", "#4f46e5", "#16a34a"];
 
         var sessionMetaLine = document.getElementById("sessionMetaLine");
         var topCodeDownloadBtn = document.getElementById("topCodeDownloadBtn");
@@ -887,6 +968,8 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         var lightbox = document.getElementById("lightbox");
         var lightboxCaption = document.getElementById("lightboxCaption");
         var lightboxImg = document.getElementById("lightboxImg");
+        var lightboxAnnotLayer = document.getElementById("lightboxAnnotLayer");
+        var lbToggleAnnotBtn = document.getElementById("lbToggleAnnotBtn");
         var lbPrevBtn = document.getElementById("lbPrevBtn");
         var lbNextBtn = document.getElementById("lbNextBtn");
         var lbCloseBtn = document.getElementById("lbCloseBtn");
@@ -930,6 +1013,50 @@ export function generateStandaloneReviewHtml(session, options = {}) {
 
         function isSafeDataImage(url) {
           return typeof url === "string" && /^data:image\\/(jpeg|jpg|png|webp);base64,/i.test(url);
+        }
+
+        function sanitizeAnnotColor(c) {
+          return ALLOWED_ANNOT_COLORS.indexOf(c) >= 0 ? c : "#dc2626";
+        }
+
+        function clampPct(v) {
+          var n = Number(v);
+          if (!isFinite(n)) return 0;
+          return Math.min(100, Math.max(0, Math.round(n * 100) / 100));
+        }
+
+        function getAllValidAnnotations(evt) {
+          if (!evt || !Array.isArray(evt.annotations)) return [];
+          return evt.annotations.filter(function (ann) {
+            return ann && isFinite(Number(ann.wPct)) && isFinite(Number(ann.hPct)) && Number(ann.wPct) > 0 && Number(ann.hPct) > 0;
+          });
+        }
+
+        function getShotAnnotations(evt, mode) {
+          return getAllValidAnnotations(evt).filter(function (ann) {
+            var target = ann.target === "post" ? "post" : "pre";
+            return target === mode;
+          });
+        }
+
+        function renderAnnotBoxesHtml(annList) {
+          return annList
+            .map(function (ann, idx) {
+              var color = sanitizeAnnotColor(ann.color);
+              var x = clampPct(ann.xPct);
+              var y = clampPct(ann.yPct);
+              var w = clampPct(ann.wPct);
+              var h = clampPct(ann.hPct);
+              var trimmed = ann.label ? String(ann.label).trim() : "";
+              var tagText = trimmed ? "#" + (idx + 1) + ": " + trimmed : "#" + (idx + 1);
+              var tagCls = y < 7 ? "annot-tag inside-top" : "annot-tag";
+              return (
+                '<div class="annot-box" style="left:' + x + '%;top:' + y + '%;width:' + w + '%;height:' + h + '%;border-color:' + color + ';">' +
+                  '<span class="' + tagCls + '" style="background:' + color + ';">' + esc(tagText) + '</span>' +
+                '</div>'
+              );
+            })
+            .join("");
         }
 
         function getFilteredEvents() {
@@ -982,6 +1109,10 @@ export function generateStandaloneReviewHtml(session, options = {}) {
               var flags = [];
               if (isSafeDataImage(evt.postScreenshotDataUrl)) {
                 flags.push(evt.eventType === "submit" ? "Post-Submit" : "Vor/Nach");
+              }
+              var annotCount = getAllValidAnnotations(evt).length;
+              if (annotCount > 0) {
+                flags.push(annotCount === 1 ? "Markierung" : annotCount + " Markierungen");
               }
               if (evt.value === "***MASKED***") flags.push("Maskiert");
               if (evt.expectedAssertion && String(evt.expectedAssertion).trim()) flags.push("Assertion");
@@ -1066,23 +1197,45 @@ export function generateStandaloneReviewHtml(session, options = {}) {
           var shot = resolveActiveShot(evt);
           if (shot.hasPre || shot.hasPost) {
             var modeLabel = shot.mode === "post" ? shot.postLabel : shot.preLabel;
+            var shotAnnotations = getShotAnnotations(evt, shot.mode);
+            var toggleBtnHtml =
+              shotAnnotations.length > 0
+                ? '<button type="button" class="btn-secondary" data-toggle-annotations="1">' +
+                    (showAnnotations
+                      ? "Markierungen ausblenden (" + shotAnnotations.length + ")"
+                      : "Markierungen einblenden (" + shotAnnotations.length + ")") +
+                  "</button>"
+                : "";
+
             var switchHtml = "";
-            if (shot.hasPre && shot.hasPost) {
-              switchHtml =
-                '<div class="screenshot-switch-bar">' +
-                  '<span class="screenshot-mode-label">' + esc(modeLabel) + '</span>' +
+            if ((shot.hasPre && shot.hasPost) || shot.hasPost || shotAnnotations.length > 0) {
+              var rightParts = "";
+              if (shot.hasPre && shot.hasPost) {
+                rightParts +=
                   '<div class="segmented" role="group" aria-label="Screenshot-Zeitpunkt">' +
                     '<button type="button" data-shot-mode="pre" class="' + (shot.mode === "pre" ? "active" : "") + '">' + esc(shot.preLabel) + '</button>' +
                     '<button type="button" data-shot-mode="post" class="' + (shot.mode === "post" ? "active" : "") + '">' + esc(shot.postLabel) + '</button>' +
-                  '</div>' +
-                '</div>';
-            } else if (shot.hasPost) {
+                  '</div>';
+              }
+              if (toggleBtnHtml) {
+                rightParts += toggleBtnHtml;
+              }
               switchHtml =
                 '<div class="screenshot-switch-bar">' +
-                  '<span class="screenshot-mode-label">' + esc(shot.postLabel) + '</span>' +
+                  '<span class="screenshot-mode-label">' + esc(modeLabel) + '</span>' +
+                  '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' + rightParts + '</div>' +
                 '</div>';
             }
-            screenshotContainer.innerHTML = switchHtml + '<img id="activeScreenshotImg" src="' + esc(shot.src) + '" alt="Screenshot Schritt ' + (idx + 1) + '" />';
+
+            var boxesHtml = showAnnotations ? renderAnnotBoxesHtml(shotAnnotations) : "";
+            screenshotContainer.innerHTML =
+              switchHtml +
+              '<div class="annot-stage-wrap">' +
+                '<div class="annot-stage">' +
+                  '<img id="activeScreenshotImg" src="' + esc(shot.src) + '" alt="Screenshot Schritt ' + (idx + 1) + '" />' +
+                  '<div class="annot-layer">' + boxesHtml + '</div>' +
+                '</div>' +
+              '</div>';
             zoomScreenshotBtn.hidden = false;
             var imgEl = document.getElementById("activeScreenshotImg");
             if (imgEl) {
@@ -1091,6 +1244,15 @@ export function generateStandaloneReviewHtml(session, options = {}) {
             if (!lightbox.hidden) {
               lightboxImg.src = shot.src;
               lightboxCaption.textContent = stepCaption.textContent + " (" + modeLabel + ") — " + label;
+              lightboxAnnotLayer.innerHTML = boxesHtml;
+              if (shotAnnotations.length > 0) {
+                lbToggleAnnotBtn.hidden = false;
+                lbToggleAnnotBtn.textContent = showAnnotations
+                  ? "Markierungen ausblenden (" + shotAnnotations.length + ")"
+                  : "Markierungen einblenden (" + shotAnnotations.length + ")";
+              } else {
+                lbToggleAnnotBtn.hidden = true;
+              }
             }
           } else {
             screenshotContainer.innerHTML = '<div class="screenshot-empty">Kein Screenshot für diesen Schritt gespeichert.</div>';
@@ -1145,8 +1307,18 @@ export function generateStandaloneReviewHtml(session, options = {}) {
               : (evt.eventType === "submit" ? "Vor Submit" : "Vor Klick");
           var meta = evt.elementMeta || {};
           var label = meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
+          var shotAnnotations = getShotAnnotations(evt, mode);
           lightboxImg.src = src;
           lightboxCaption.textContent = stepCaption.textContent + " (" + modeLabel + ") — " + label;
+          lightboxAnnotLayer.innerHTML = showAnnotations ? renderAnnotBoxesHtml(shotAnnotations) : "";
+          if (shotAnnotations.length > 0) {
+            lbToggleAnnotBtn.hidden = false;
+            lbToggleAnnotBtn.textContent = showAnnotations
+              ? "Markierungen ausblenden (" + shotAnnotations.length + ")"
+              : "Markierungen einblenden (" + shotAnnotations.length + ")";
+          } else {
+            lbToggleAnnotBtn.hidden = true;
+          }
           lightbox.hidden = false;
         }
 
@@ -1443,6 +1615,12 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         });
 
         screenshotContainer.addEventListener("click", function (event) {
+          var toggleBtn = event.target.closest("[data-toggle-annotations]");
+          if (toggleBtn) {
+            showAnnotations = !showAnnotations;
+            renderInspector();
+            return;
+          }
           var btn = event.target.closest("[data-shot-mode]");
           if (!btn || !selectedEventId) return;
           var mode = btn.getAttribute("data-shot-mode");
@@ -1450,6 +1628,11 @@ export function generateStandaloneReviewHtml(session, options = {}) {
             shotModeByEventId[selectedEventId] = mode;
             renderInspector();
           }
+        });
+
+        lbToggleAnnotBtn.addEventListener("click", function () {
+          showAnnotations = !showAnnotations;
+          renderInspector();
         });
 
         timelineList.addEventListener("click", function (event) {

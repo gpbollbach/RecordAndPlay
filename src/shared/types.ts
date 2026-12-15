@@ -14,6 +14,17 @@ export interface ElementMeta {
   outerHTML: string;
 }
 
+export interface ScreenshotAnnotation {
+  id: string;
+  target: "pre" | "post";
+  xPct: number;
+  yPct: number;
+  wPct: number;
+  hPct: number;
+  color: string;
+  label?: string;
+}
+
 export interface RecordedEvent {
   eventId: string;
   timestampMs: number;
@@ -23,6 +34,7 @@ export interface RecordedEvent {
   elementMeta: ElementMeta;
   screenshotDataUrl?: string | null;
   postScreenshotDataUrl?: string | null;
+  annotations?: ScreenshotAnnotation[];
   spokenNote?: string;
   expectedAssertion?: string;
 }

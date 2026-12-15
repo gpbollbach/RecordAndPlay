@@ -70,6 +70,83 @@ let currentFilter = "all";
 let audioObjectUrl = null;
 let currentAudioMs = 0;
 let shotModeByEventId = {};
+let isAnnotDrawMode = false;
+let activeAnnotColor = "#dc2626";
+let showAnnotations = true;
+let activeDrawSession = null;
+
+const ANNOT_COLORS = [
+  { hex: "#dc2626", label: "Rot" },
+  { hex: "#d97706", label: "Orange" },
+  { hex: "#4f46e5", label: "Indigo" },
+  { hex: "#16a34a", label: "Grün" },
+];
+
+function normalizeAnnotColor(color) {
+  return ANNOT_COLORS.some((c) => c.hex === color) ? color : "#dc2626";
+}
+
+function clampPct(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.min(100, Math.max(0, Math.round(num * 100) / 100));
+}
+
+function resolveEventShot(evt) {
+  const hasPre = Boolean(evt?.screenshotDataUrl);
+  const hasPost = Boolean(evt?.postScreenshotDataUrl);
+  const defaultMode =
+    hasPost && (evt?.eventType === "submit" || !hasPre) ? "post" : "pre";
+  const saved = evt ? shotModeByEventId[evt.eventId] : null;
+  const activeMode =
+    saved && ((saved === "post" && hasPost) || (saved === "pre" && hasPre))
+      ? saved
+      : defaultMode;
+  return {
+    hasPre,
+    hasPost,
+    activeMode,
+    activeSrc: activeMode === "post" ? evt.postScreenshotDataUrl : evt.screenshotDataUrl,
+    preLabel: evt?.eventType === "submit" ? "Vor Submit" : "Vor Klick",
+    postLabel: evt?.eventType === "submit" ? "Nach Submit (Ergebnis)" : "Nach Klick (Ergebnis)",
+  };
+}
+
+function getShotAnnotations(evt, mode) {
+  if (!evt || !Array.isArray(evt.annotations)) return [];
+  return evt.annotations.filter((ann) => {
+    if (!ann || !Number.isFinite(Number(ann.wPct)) || !Number.isFinite(Number(ann.hPct))) {
+      return false;
+    }
+    const target = ann.target === "post" ? "post" : "pre";
+    return target === mode;
+  });
+}
+
+function renderAnnotBoxHtml(ann, idx) {
+  const color = normalizeAnnotColor(ann.color);
+  const x = clampPct(ann.xPct);
+  const y = clampPct(ann.yPct);
+  const w = clampPct(ann.wPct);
+  const h = clampPct(ann.hPct);
+  const tagText = ann.label && String(ann.label).trim()
+    ? `#${idx + 1}: ${String(ann.label).trim()}`
+    : `#${idx + 1}`;
+  const tagClass = y < 7 ? "annot-tag inside-top" : "annot-tag";
+
+  return `
+    <div
+      class="annot-box"
+      style="left: ${x}%; top: ${y}%; width: ${w}%; height: ${h}%; border-color: ${color};"
+    >
+      <span
+        class="${tagClass}"
+        data-annot-tag-id="${escapeHtml(ann.id)}"
+        style="background: ${color};"
+      >${escapeHtml(tagText)}</span>
+    </div>
+  `;
+}
 
 function sendBackgroundMessage(message) {
   return new Promise((resolve, reject) => {
@@ -224,19 +301,8 @@ function renderInspector() {
     return;
   }
 
-  const hasPre = Boolean(evt.screenshotDataUrl);
-  const hasPost = Boolean(evt.postScreenshotDataUrl);
-  const defaultMode =
-    hasPost && (evt.eventType === "submit" || !hasPre) ? "post" : "pre";
-  const activeMode =
-    shotModeByEventId[evt.eventId] &&
-    ((shotModeByEventId[evt.eventId] === "post" && hasPost) ||
-      (shotModeByEventId[evt.eventId] === "pre" && hasPre))
-      ? shotModeByEventId[evt.eventId]
-      : defaultMode;
-  const activeSrc = activeMode === "post" ? evt.postScreenshotDataUrl : evt.screenshotDataUrl;
-  const preLabel = evt.eventType === "submit" ? "Vor Submit" : "Vor Klick";
-  const postLabel = evt.eventType === "submit" ? "Nach Submit (Ergebnis)" : "Nach Klick (Ergebnis)";
+  const shot = resolveEventShot(evt);
+  const { hasPre, hasPost, activeMode, activeSrc, preLabel, postLabel } = shot;
 
   if (hasPre || hasPost) {
     const switchBarHtml =
@@ -259,7 +325,93 @@ function renderInspector() {
           </div>
         `
         : "";
-    screenshotContainer.innerHTML = `${switchBarHtml}<img src="${escapeHtml(activeSrc)}" alt="Screenshot bei ${escapeHtml(formatMs(evt.timestampMs))}" />`;
+
+    const shotAnnotations = getShotAnnotations(evt, activeMode);
+    const colorButtonsHtml = ANNOT_COLORS.map((c) => {
+      const isSelected = activeAnnotColor === c.hex;
+      return `<button type="button" class="annot-color-btn ${isSelected ? "active" : ""}" data-annot-color="${c.hex}" style="background: ${c.hex};" title="Farbe: ${c.label}" aria-label="Markierungsfarbe ${c.label}"></button>`;
+    }).join("");
+
+    const annotToolbarHtml = `
+      <div class="annot-toolbar">
+        <div class="annot-toolbar-group">
+          <button
+            type="button"
+            class="btn-secondary ${isAnnotDrawMode ? "btn-annot-active" : ""}"
+            data-annot-action="toggle-draw"
+          >${isAnnotDrawMode ? "Zeichnen beenden" : "Kasten zeichnen"}</button>
+          ${colorButtonsHtml}
+          ${
+            isAnnotDrawMode
+              ? `<span class="annot-draw-hint">Auf dem Screenshot ziehen</span>`
+              : ""
+          }
+        </div>
+        ${
+          shotAnnotations.length > 0
+            ? `
+              <div class="annot-toolbar-group">
+                <button type="button" class="btn-secondary" data-annot-action="toggle-visible">
+                  ${showAnnotations ? `Markierungen ausblenden (${shotAnnotations.length})` : `Markierungen einblenden (${shotAnnotations.length})`}
+                </button>
+                <button type="button" class="btn-danger" data-annot-action="clear-shot">
+                  Alle löschen
+                </button>
+              </div>
+            `
+            : ""
+        }
+      </div>
+    `;
+
+    const boxesHtml = shotAnnotations.map((ann, i) => renderAnnotBoxHtml(ann, i)).join("");
+    const layerHidden = !showAnnotations && !isAnnotDrawMode;
+
+    const stageHtml = `
+      <div class="annot-stage-wrap">
+        <div class="annot-stage ${isAnnotDrawMode ? "drawing" : ""}" id="annotStage">
+          <img src="${escapeHtml(activeSrc)}" alt="Screenshot bei ${escapeHtml(formatMs(evt.timestampMs))}" draggable="false" />
+          <div class="annot-layer" id="annotLayer" ${layerHidden ? "hidden" : ""}>
+            ${showAnnotations ? boxesHtml : ""}
+          </div>
+          <div class="annot-draft" id="annotDraftBox" hidden></div>
+        </div>
+      </div>
+    `;
+
+    const listHtml =
+      shotAnnotations.length > 0
+        ? `
+          <div class="annot-list">
+            ${shotAnnotations
+              .map((ann, i) => {
+                const color = normalizeAnnotColor(ann.color);
+                return `
+                  <div class="annot-row">
+                    <span class="annot-badge mono" style="background: ${color};">#${i + 1}</span>
+                    <input
+                      type="text"
+                      class="annot-label-input"
+                      data-annot-label-id="${escapeHtml(ann.id)}"
+                      value="${escapeHtml(ann.label || "")}"
+                      maxlength="120"
+                      placeholder="Optionale Beschriftung (z. B. Validierungsfehler)..."
+                    />
+                    <button
+                      type="button"
+                      class="btn-danger"
+                      style="padding: 5px 9px; font-size: 11px;"
+                      data-annot-delete-id="${escapeHtml(ann.id)}"
+                    >Entfernen</button>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>
+        `
+        : "";
+
+    screenshotContainer.innerHTML = `${switchBarHtml}${annotToolbarHtml}${stageHtml}${listHtml}`;
   } else {
     screenshotContainer.innerHTML = `<div class="screenshot-empty">Kein Screenshot für diesen Schritt gespeichert.</div>`;
   }
@@ -387,6 +539,10 @@ function renderTimeline() {
       const flags = [];
       if (evt.postScreenshotDataUrl) {
         flags.push(evt.eventType === "submit" ? "Post-Submit" : "Vor/Nach");
+      }
+      const annotCount = Array.isArray(evt.annotations) ? evt.annotations.length : 0;
+      if (annotCount > 0) {
+        flags.push(annotCount === 1 ? "Markierung" : `${annotCount} Markierungen`);
       }
       if (evt.value === "***MASKED***") flags.push("Maskiert");
       if (hasAssertion) flags.push("Assertion");
@@ -568,14 +724,201 @@ chrome.runtime.onMessage.addListener((message) => {
 });
 
 screenshotContainer.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-shot-mode]");
-  if (!btn || !selectedEventId) return;
-  const mode = btn.getAttribute("data-shot-mode");
-  if (mode === "pre" || mode === "post") {
-    shotModeByEventId[selectedEventId] = mode;
+  if (!currentBundle || !selectedEventId) return;
+  const evt = currentBundle.events.find((e) => e.eventId === selectedEventId);
+  if (!evt) return;
+
+  const shotBtn = event.target.closest("[data-shot-mode]");
+  if (shotBtn) {
+    const mode = shotBtn.getAttribute("data-shot-mode");
+    if (mode === "pre" || mode === "post") {
+      shotModeByEventId[selectedEventId] = mode;
+      renderInspector();
+    }
+    return;
+  }
+
+  const colorBtn = event.target.closest("[data-annot-color]");
+  if (colorBtn) {
+    activeAnnotColor = normalizeAnnotColor(colorBtn.getAttribute("data-annot-color"));
+    isAnnotDrawMode = true;
+    showAnnotations = true;
+    renderInspector();
+    return;
+  }
+
+  const actionBtn = event.target.closest("[data-annot-action]");
+  if (actionBtn) {
+    const action = actionBtn.getAttribute("data-annot-action");
+    if (action === "toggle-draw") {
+      isAnnotDrawMode = !isAnnotDrawMode;
+      if (isAnnotDrawMode) showAnnotations = true;
+      renderInspector();
+    } else if (action === "toggle-visible") {
+      showAnnotations = !showAnnotations;
+      if (!showAnnotations) isAnnotDrawMode = false;
+      renderInspector();
+    } else if (action === "clear-shot") {
+      const { activeMode } = resolveEventShot(evt);
+      if (Array.isArray(evt.annotations)) {
+        evt.annotations = evt.annotations.filter(
+          (ann) => (ann.target === "post" ? "post" : "pre") !== activeMode
+        );
+      }
+      persistBundleToBackground();
+      renderTimeline();
+      renderInspector();
+    }
+    return;
+  }
+
+  const delBtn = event.target.closest("[data-annot-delete-id]");
+  if (delBtn) {
+    const delId = delBtn.getAttribute("data-annot-delete-id");
+    if (Array.isArray(evt.annotations)) {
+      evt.annotations = evt.annotations.filter((ann) => ann.id !== delId);
+    }
+    persistBundleToBackground();
+    renderTimeline();
     renderInspector();
   }
 });
+
+screenshotContainer.addEventListener("input", (event) => {
+  const inputEl = event.target.closest("[data-annot-label-id]");
+  if (!inputEl || !currentBundle || !selectedEventId) return;
+  const evt = currentBundle.events.find((e) => e.eventId === selectedEventId);
+  if (!evt || !Array.isArray(evt.annotations)) return;
+  const annId = inputEl.getAttribute("data-annot-label-id");
+  const ann = evt.annotations.find((a) => a.id === annId);
+  if (!ann) return;
+
+  ann.label = inputEl.value;
+  const { activeMode } = resolveEventShot(evt);
+  const shotAnnotations = getShotAnnotations(evt, activeMode);
+  const shotIdx = shotAnnotations.findIndex((a) => a.id === annId);
+  const tagEl = screenshotContainer.querySelector(
+    `[data-annot-tag-id="${CSS.escape(annId)}"]`
+  );
+  if (tagEl && shotIdx >= 0) {
+    const trimmed = String(ann.label || "").trim();
+    tagEl.textContent = trimmed ? `#${shotIdx + 1}: ${trimmed}` : `#${shotIdx + 1}`;
+  }
+  persistBundleToBackground();
+});
+
+screenshotContainer.addEventListener("pointerdown", (event) => {
+  if (!isAnnotDrawMode || event.button !== 0) return;
+  const layer = event.target.closest("#annotLayer");
+  if (!layer || !currentBundle || !selectedEventId) return;
+  const stage = layer.closest("#annotStage");
+  const draftEl = stage ? stage.querySelector("#annotDraftBox") : null;
+  if (!stage || !draftEl) return;
+
+  const evt = currentBundle.events.find((e) => e.eventId === selectedEventId);
+  if (!evt) return;
+
+  const rect = stage.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+
+  const startX = clampPct(((event.clientX - rect.left) / rect.width) * 100);
+  const startY = clampPct(((event.clientY - rect.top) / rect.height) * 100);
+  const { activeMode } = resolveEventShot(evt);
+
+  event.preventDefault();
+  try {
+    layer.setPointerCapture(event.pointerId);
+  } catch {
+    // Ignore pointer capture errors
+  }
+
+  activeDrawSession = {
+    pointerId: event.pointerId,
+    eventId: evt.eventId,
+    target: activeMode,
+    stageRect: rect,
+    startX,
+    startY,
+    curX: startX,
+    curY: startY,
+    layer,
+    draftEl,
+  };
+
+  const color = normalizeAnnotColor(activeAnnotColor);
+  draftEl.style.borderColor = color;
+  draftEl.style.background = `${color}1f`;
+  draftEl.style.left = `${startX}%`;
+  draftEl.style.top = `${startY}%`;
+  draftEl.style.width = "0%";
+  draftEl.style.height = "0%";
+  draftEl.hidden = false;
+});
+
+screenshotContainer.addEventListener("pointermove", (event) => {
+  if (!activeDrawSession || event.pointerId !== activeDrawSession.pointerId) return;
+  const { stageRect, startX, startY, draftEl } = activeDrawSession;
+  const curX = clampPct(((event.clientX - stageRect.left) / stageRect.width) * 100);
+  const curY = clampPct(((event.clientY - stageRect.top) / stageRect.height) * 100);
+  activeDrawSession.curX = curX;
+  activeDrawSession.curY = curY;
+
+  const left = Math.min(startX, curX);
+  const top = Math.min(startY, curY);
+  const width = Math.abs(curX - startX);
+  const height = Math.abs(curY - startY);
+
+  draftEl.style.left = `${left}%`;
+  draftEl.style.top = `${top}%`;
+  draftEl.style.width = `${width}%`;
+  draftEl.style.height = `${height}%`;
+});
+
+function finishAnnotDraw(event, cancelled = false) {
+  if (!activeDrawSession || event.pointerId !== activeDrawSession.pointerId) return;
+  const session = activeDrawSession;
+  activeDrawSession = null;
+
+  session.draftEl.hidden = true;
+  try {
+    session.layer.releasePointerCapture(event.pointerId);
+  } catch {
+    // Ignore pointer capture errors
+  }
+
+  if (cancelled || !currentBundle) return;
+
+  const xPct = clampPct(Math.min(session.startX, session.curX));
+  const yPct = clampPct(Math.min(session.startY, session.curY));
+  const wPct = clampPct(Math.abs(session.curX - session.startX));
+  const hPct = clampPct(Math.abs(session.curY - session.startY));
+  if (wPct < 1.5 || hPct < 1.5) return;
+
+  const evt = currentBundle.events.find((e) => e.eventId === session.eventId);
+  if (!evt) return;
+  if (!Array.isArray(evt.annotations)) {
+    evt.annotations = [];
+  }
+
+  evt.annotations.push({
+    id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    target: session.target,
+    xPct,
+    yPct,
+    wPct,
+    hPct,
+    color: normalizeAnnotColor(activeAnnotColor),
+    label: "",
+  });
+
+  showAnnotations = true;
+  persistBundleToBackground();
+  renderTimeline();
+  renderInspector();
+}
+
+screenshotContainer.addEventListener("pointerup", (event) => finishAnnotDraw(event, false));
+screenshotContainer.addEventListener("pointercancel", (event) => finishAnnotDraw(event, true));
 
 timelineList.addEventListener("click", (event) => {
   const btn = event.target.closest("[data-event-id]");

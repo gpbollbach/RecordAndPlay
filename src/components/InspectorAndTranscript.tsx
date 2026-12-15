@@ -35,6 +35,7 @@ export const InspectorAndTranscript: React.FC<InspectorAndTranscriptProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<"inspector" | "transcript">("inspector");
   const [shotModeByEventId, setShotModeByEventId] = useState<Record<string, "pre" | "post">>({});
+  const [showAnnotations, setShowAnnotations] = useState(true);
 
   const segments = session.transcriptSegments || [];
 
@@ -139,57 +140,116 @@ export const InspectorAndTranscript: React.FC<InspectorAndTranscriptProps> = ({
                     );
                   }
 
+                  const shotAnnotations = (selectedEvent.annotations || []).filter(
+                    (ann) => (ann.target || "pre") === activeMode
+                  );
+
                   return (
                     <>
-                      {hasPost && (
+                      {(hasPost || shotAnnotations.length > 0) && (
                         <div className="px-3 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] font-semibold text-slate-600">
-                            {activeMode === "post" ? postLabel : preLabel}
+                            {hasPost
+                              ? activeMode === "post"
+                                ? postLabel
+                                : preLabel
+                              : "Screenshot"}
                           </span>
-                          {hasPre && (
-                            <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {shotAnnotations.length > 0 && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setShotModeByEventId((prev) => ({
-                                    ...prev,
-                                    [selectedEvent.eventId]: "pre",
-                                  }))
-                                }
-                                className={`px-2 py-1 text-[11px] font-medium rounded whitespace-nowrap transition-colors ${
-                                  activeMode === "pre"
-                                    ? "bg-white text-slate-900 shadow-xs"
-                                    : "text-slate-600 hover:text-slate-900"
-                                }`}
+                                onClick={() => setShowAnnotations((v) => !v)}
+                                className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap"
                               >
-                                {preLabel}
+                                {showAnnotations
+                                  ? `Markierungen ausblenden (${shotAnnotations.length})`
+                                  : `Markierungen einblenden (${shotAnnotations.length})`}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setShotModeByEventId((prev) => ({
-                                    ...prev,
-                                    [selectedEvent.eventId]: "post",
-                                  }))
-                                }
-                                className={`px-2 py-1 text-[11px] font-medium rounded whitespace-nowrap transition-colors ${
-                                  activeMode === "post"
-                                    ? "bg-white text-slate-900 shadow-xs"
-                                    : "text-slate-600 hover:text-slate-900"
-                                }`}
-                              >
-                                {postLabel}
-                              </button>
+                            )}
+                            {hasPost && hasPre && (
+                              <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShotModeByEventId((prev) => ({
+                                      ...prev,
+                                      [selectedEvent.eventId]: "pre",
+                                    }))
+                                  }
+                                  className={`px-2 py-1 text-[11px] font-medium rounded whitespace-nowrap transition-colors ${
+                                    activeMode === "pre"
+                                      ? "bg-white text-slate-900 shadow-xs"
+                                      : "text-slate-600 hover:text-slate-900"
+                                  }`}
+                                >
+                                  {preLabel}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShotModeByEventId((prev) => ({
+                                      ...prev,
+                                      [selectedEvent.eventId]: "post",
+                                    }))
+                                  }
+                                  className={`px-2 py-1 text-[11px] font-medium rounded whitespace-nowrap transition-colors ${
+                                    activeMode === "post"
+                                      ? "bg-white text-slate-900 shadow-xs"
+                                      : "text-slate-600 hover:text-slate-900"
+                                  }`}
+                                >
+                                  {postLabel}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      <div className="p-2 flex justify-center bg-slate-100">
+                        <div className="relative inline-block max-w-full leading-none">
+                          <img
+                            src={activeSrc || ""}
+                            alt={`Screenshot bei ${formatMs(selectedEvent.timestampMs)}`}
+                            referrerPolicy="no-referrer"
+                            className="block max-w-full max-h-[280px] w-auto h-auto"
+                          />
+                          {showAnnotations && shotAnnotations.length > 0 && (
+                            <div className="absolute inset-0 pointer-events-none">
+                              {shotAnnotations.map((ann, idx) => {
+                                const color = ["#dc2626", "#d97706", "#4f46e5", "#16a34a"].includes(ann.color)
+                                  ? ann.color
+                                  : "#dc2626";
+                                const nearTop = ann.yPct < 7;
+                                return (
+                                  <div
+                                    key={ann.id}
+                                    style={{
+                                      left: `${ann.xPct}%`,
+                                      top: `${ann.yPct}%`,
+                                      width: `${ann.wPct}%`,
+                                      height: `${ann.hPct}%`,
+                                      borderColor: color,
+                                    }}
+                                    className="absolute border-[3px] rounded-[3px] shadow-[0_0_0_1px_rgba(255,255,255,0.85)]"
+                                  >
+                                    <span
+                                      style={{ backgroundColor: color }}
+                                      className={`absolute left-[-1px] px-1.5 py-0.5 text-[10px] font-bold leading-tight text-white whitespace-nowrap max-w-[180px] truncate ${
+                                        nearTop
+                                          ? "top-[-1px] rounded-br"
+                                          : "top-[-1px] -translate-y-full rounded-t rounded-br"
+                                      }`}
+                                    >
+                                      {ann.label ? `${idx + 1}. ${ann.label}` : `#${idx + 1}`}
+                                    </span>
+                                  </div>
+                                );
+                              })}
                             </div>
                           )}
                         </div>
-                      )}
-                      <img
-                        src={activeSrc || ""}
-                        alt={`Screenshot bei ${formatMs(selectedEvent.timestampMs)}`}
-                        referrerPolicy="no-referrer"
-                        className="w-full max-h-[280px] object-contain bg-slate-950/5"
-                      />
+                      </div>
                     </>
                   );
                 })()}

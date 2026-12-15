@@ -446,12 +446,146 @@
         font-weight: 600;
         color: #475569;
       }
-      .screenshot-frame img {
+      .annot-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 12px;
+        background: #ffffff;
+        border-bottom: 1px solid var(--border);
+        flex-wrap: wrap;
+      }
+      .annot-toolbar-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .btn-annot-active {
+        background: #fef2f2;
+        color: #b91c1c;
+        border-color: #fca5a5;
+      }
+      .btn-annot-active:hover:not(:disabled) {
+        background: #fee2e2;
+      }
+      .annot-color-btn {
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border-radius: 6px;
+        border: 2px solid #ffffff;
+        box-shadow: 0 0 0 1px #cbd5e1;
+      }
+      .annot-color-btn.active {
+        box-shadow: 0 0 0 2px #0f172a;
+        transform: scale(1.06);
+      }
+      .annot-draw-hint {
+        font-size: 11px;
+        color: #475569;
+      }
+      .annot-stage-wrap {
+        padding: 10px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        background: #f1f5f9;
+      }
+      .annot-stage {
+        position: relative;
+        display: inline-block;
         max-width: 100%;
-        max-height: 290px;
-        object-fit: contain;
+        line-height: 0;
+        user-select: none;
+      }
+      .annot-stage.drawing {
+        cursor: crosshair;
+      }
+      .annot-stage img {
         display: block;
-        margin: 0 auto;
+        max-width: 100%;
+        max-height: 320px;
+        width: auto;
+        height: auto;
+        pointer-events: none;
+        user-select: none;
+      }
+      .annot-layer {
+        position: absolute;
+        inset: 0;
+        touch-action: none;
+      }
+      .annot-box {
+        position: absolute;
+        border: 2.5px solid #dc2626;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.04);
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+        pointer-events: none;
+      }
+      .annot-tag {
+        position: absolute;
+        left: -1px;
+        top: -1px;
+        transform: translateY(-100%);
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1.25;
+        padding: 2px 6px;
+        border-radius: 3px 3px 3px 0;
+        white-space: nowrap;
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+      }
+      .annot-tag.inside-top {
+        transform: none;
+        border-radius: 0 0 3px 0;
+      }
+      .annot-draft {
+        position: absolute;
+        border: 2px dashed #dc2626;
+        background: rgba(220, 38, 38, 0.12);
+        pointer-events: none;
+        border-radius: 3px;
+      }
+      .annot-list {
+        text-align: left;
+        background: #ffffff;
+        border-top: 1px solid var(--border);
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .annot-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .annot-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 28px;
+        height: 24px;
+        padding: 0 6px;
+        border-radius: 5px;
+        color: #ffffff;
+        font-size: 11px;
+        font-weight: 700;
+        flex-shrink: 0;
+      }
+      .annot-label-input {
+        flex: 1;
+        min-width: 160px;
+        padding: 5px 8px !important;
+        font-size: 12px !important;
       }
       .screenshot-empty {
         padding: 40px 16px;
