@@ -5,6 +5,7 @@ import path from "path";
 import JSZip from "jszip";
 import { createServer as createViteServer } from "vite";
 import { generateTestCode, parseManualTranscript } from "./src/shared/generator.ts";
+import { buildIpadRecorderInlineScript } from "./src/shared/ipadRecorderScript.ts";
 import type { SessionBundle, SessionSummary, TestFramework } from "./src/shared/types.ts";
 import { createSampleSession } from "./server/sampleSession.ts";
 
@@ -306,6 +307,11 @@ async function startServer(): Promise<void> {
     res.setHeader("Content-Type", "application/zip");
     res.setHeader("Content-Disposition", 'attachment; filename="voicetest-recorder-extension.zip"');
     res.send(buffer);
+  });
+
+  app.get("/api/ipad-recorder.js", (_req, res) => {
+    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+    res.send(buildIpadRecorderInlineScript());
   });
 
   if (process.env.NODE_ENV !== "production") {

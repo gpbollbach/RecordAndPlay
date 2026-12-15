@@ -1,7 +1,7 @@
 import type React from "react";
 import { Upload } from "lucide-react";
 
-export type StudioView = "workbench" | "extension" | "upload";
+export type StudioView = "workbench" | "extension" | "ipad" | "upload";
 
 interface TopBarProps {
   activeView: StudioView;
@@ -17,6 +17,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const navItems: { id: StudioView; label: string }[] = [
     { id: "workbench", label: "Test-Studio" },
     { id: "extension", label: "Chrome Extension" },
+    { id: "ipad", label: "iPadOS Safari" },
     { id: "upload", label: "Session importieren" },
   ];
 

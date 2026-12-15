@@ -5,6 +5,7 @@ import { TimelinePanel } from "./components/TimelinePanel.tsx";
 import { InspectorAndTranscript } from "./components/InspectorAndTranscript.tsx";
 import { CodeGeneratorPanel } from "./components/CodeGeneratorPanel.tsx";
 import { ExtensionSetupView } from "./components/ExtensionSetupView.tsx";
+import { IpadSetupView } from "./components/IpadSetupView.tsx";
 import { UploadView } from "./components/UploadView.tsx";
 import { formatMs, generateTestCode, parseManualTranscript } from "./shared/generator.ts";
 import type {
@@ -293,6 +294,12 @@ export default function App() {
       {activeView === "extension" && (
         <main className="flex-1">
           <ExtensionSetupView />
+        </main>
+      )}
+
+      {activeView === "ipad" && (
+        <main className="flex-1">
+          <IpadSetupView />
         </main>
       )}
 
