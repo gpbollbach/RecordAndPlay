@@ -504,6 +504,7 @@ let replayRuntime = {
   bundle: null,
   overrides: null,
   pauseResolver: null,
+  originTabId: null,
 };
 
 function broadcastReplayState() {
@@ -515,6 +516,16 @@ function broadcastReplayState() {
     .catch(() => {
       // Review tab might not be listening at the moment
     });
+  if (replayRuntime.originTabId != null) {
+    chrome.tabs
+      .sendMessage(replayRuntime.originTabId, {
+        type: "REPLAY_STATE_UPDATE",
+        replayState,
+      })
+      .catch(() => {
+        // Standalone review HTML tab might have been closed
+      });
+  }
 }
 
 function isUsernameField(meta = {}) {
@@ -862,7 +873,7 @@ async function runReplayLoop(runToken) {
   }
 }
 
-async function handleStartReplay(payload) {
+async function handleStartReplay(payload, originTabId = null) {
   const bundle = payload?.bundle || (await getBufferedBundle());
   if (!bundle || !Array.isArray(bundle.events) || bundle.events.length === 0) {
     return { ok: false, error: "Keine Events zum Abspielen vorhanden." };
@@ -887,6 +898,7 @@ async function handleStartReplay(payload) {
     bundle,
     overrides: payload?.overrides || {},
     pauseResolver: null,
+    originTabId,
   };
 
   const initialResults = {};
@@ -1030,7 +1042,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === "START_REPLAY") {
-    handleStartReplay(message.payload)
+    handleStartReplay(message.payload, sender?.tab?.id ?? null)
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;

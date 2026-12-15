@@ -7,8 +7,15 @@
   let isRecording = false;
   let eventSequence = 0;
 
+  function isStandaloneReviewPage() {
+    return Boolean(
+      document.querySelector('meta[name="voicetest-review"][content="standalone-v1"]') &&
+        document.getElementById("voicetest-export-data")
+    );
+  }
+
   function syncRecordingFlag(state) {
-    isRecording = state?.status === "recording";
+    isRecording = state?.status === "recording" && !isStandaloneReviewPage();
   }
 
   chrome.storage.local.get(["recordingState"], (result) => {
@@ -546,7 +553,77 @@
     return { ok: true, paused: false, usedLocator };
   }
 
+  if (isStandaloneReviewPage()) {
+    const postToStandalonePage = (type, payload = {}) => {
+      window.postMessage(
+        {
+          source: "voicetest-extension-bridge",
+          type,
+          ...payload,
+        },
+        "*"
+      );
+    };
+
+    window.addEventListener("message", (event) => {
+      if (event.source !== window) return;
+      const msg = event.data;
+      if (!msg || msg.source !== "voicetest-standalone-review") return;
+      const requestId = msg.requestId || null;
+
+      if (msg.type === "VOICETEST_BRIDGE_PING") {
+        let version = "";
+        try {
+          version = chrome.runtime.getManifest()?.version || "";
+        } catch {
+          version = "";
+        }
+        postToStandalonePage("VOICETEST_BRIDGE_PONG", { requestId, version });
+        return;
+      }
+
+      const forwardAction = (runtimeMessage) => {
+        try {
+          chrome.runtime.sendMessage(runtimeMessage, (res) => {
+            const errMsg = chrome.runtime.lastError?.message;
+            postToStandalonePage("VOICETEST_BRIDGE_RESPONSE", {
+              requestId,
+              response: errMsg ? { ok: false, error: errMsg } : res,
+            });
+          });
+        } catch (err) {
+          postToStandalonePage("VOICETEST_BRIDGE_RESPONSE", {
+            requestId,
+            response: { ok: false, error: err?.message || "Extension nicht erreichbar." },
+          });
+        }
+      };
+
+      if (msg.type === "VOICETEST_BRIDGE_START_REPLAY") {
+        forwardAction({ type: "START_REPLAY", payload: msg.payload });
+      } else if (msg.type === "VOICETEST_BRIDGE_RESUME_REPLAY") {
+        forwardAction({ type: "RESUME_REPLAY" });
+      } else if (msg.type === "VOICETEST_BRIDGE_ABORT_REPLAY") {
+        forwardAction({ type: "ABORT_REPLAY" });
+      } else if (msg.type === "VOICETEST_BRIDGE_FOCUS_TAB") {
+        forwardAction({ type: "FOCUS_REPLAY_TAB" });
+      }
+    });
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "REPLAY_STATE_UPDATE" && isStandaloneReviewPage()) {
+      window.postMessage(
+        {
+          source: "voicetest-extension-bridge",
+          type: "REPLAY_STATE_UPDATE",
+          replayState: message.replayState,
+        },
+        "*"
+      );
+      return false;
+    }
+
     if (message?.type === "REPLAY_PING") {
       sendResponse({ ok: true, url: window.location.href });
       return false;

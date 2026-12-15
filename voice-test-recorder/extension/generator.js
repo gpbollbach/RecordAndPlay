@@ -260,6 +260,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="voicetest-review" content="standalone-v1" />
     <title>${titleText}</title>
     <style>
       :root {
@@ -333,10 +334,15 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         white-space: nowrap;
         font-family: inherit;
       }
+      button:disabled { opacity: 0.45; cursor: not-allowed; }
       .btn-primary { background: var(--accent); color: #ffffff; }
-      .btn-primary:hover { background: var(--accent-hover); }
+      .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
       .btn-secondary { background: var(--surface); color: var(--text); border-color: #cbd5e1; }
-      .btn-secondary:hover { background: #f1f5f9; }
+      .btn-secondary:hover:not(:disabled) { background: #f1f5f9; }
+      .btn-warn { background: var(--warn); color: #ffffff; }
+      .btn-warn:hover:not(:disabled) { background: #b45309; }
+      .btn-danger { background: #ffffff; color: var(--err); border-color: #fecaca; }
+      .btn-danger:hover:not(:disabled) { background: #fef2f2; }
       main.workspace {
         flex: 1;
         max-width: 1380px;
@@ -346,6 +352,127 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         display: flex;
         flex-direction: column;
         gap: 16px;
+      }
+      .replay-bar {
+        padding: 12px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      .replay-controls {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .inline-field {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: #334155;
+        font-weight: 600;
+      }
+      select,
+      input[type="text"],
+      input[type="password"] {
+        padding: 7px 10px;
+        border: 1px solid #cbd5e1;
+        border-radius: 7px;
+        font-size: 12px;
+        color: var(--text);
+        background: #ffffff;
+        font-family: inherit;
+      }
+      input[type="text"],
+      input[type="password"] {
+        width: 100%;
+      }
+      select:focus,
+      input[type="text"]:focus,
+      input[type="password"]:focus {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+      .replay-status-bar {
+        padding: 9px 16px;
+        border-top: 1px solid var(--border);
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .replay-status-bar.running { background: #eef2ff; color: #3730a3; }
+      .replay-status-bar.paused { background: #fffbeb; color: #92400e; }
+      .replay-status-bar.passed { background: #f0fdf4; color: #166534; }
+      .replay-status-bar.failed { background: #fef2f2; color: #991b1b; }
+      .replay-status-bar.aborted { background: #f8fafc; color: #475569; }
+      .bridge-hint {
+        padding: 8px 16px;
+        border-top: 1px solid var(--border);
+        background: #f8fafc;
+        font-size: 12px;
+        color: #475569;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .bridge-hint.connected {
+        background: #f0fdf4;
+        color: #166534;
+      }
+      .bridge-hint.warn {
+        background: #fffbeb;
+        color: #92400e;
+      }
+      details.override-drawer {
+        border-top: 1px solid var(--border);
+        background: #f8fafc;
+      }
+      details.override-drawer > summary {
+        padding: 10px 16px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #334155;
+        cursor: pointer;
+        user-select: none;
+      }
+      .override-grid {
+        padding: 4px 16px 14px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(180px, 1fr));
+        gap: 12px;
+        align-items: end;
+      }
+      @media (max-width: 900px) {
+        .override-grid { grid-template-columns: 1fr; }
+      }
+      .field-label {
+        display: block;
+        font-size: 11px;
+        font-weight: 600;
+        color: #334155;
+        margin-bottom: 4px;
+      }
+      .checkbox-row {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        color: #334155;
+        cursor: pointer;
+        user-select: none;
+      }
+      .checkbox-row input[type="checkbox"] {
+        accent-color: var(--accent);
+        width: 14px;
+        height: 14px;
       }
       .replay-banner {
         padding: 10px 16px;
@@ -438,6 +565,8 @@ export function generateStandaloneReviewHtml(session, options = {}) {
       .replay-step-line.passed { color: var(--ok); }
       .replay-step-line.failed { color: var(--err); }
       .replay-step-line.paused { color: var(--warn); }
+      .replay-step-line.running { color: var(--accent); }
+      .replay-step-line.pending { color: var(--muted); font-weight: 500; }
       .right-stack { display: flex; flex-direction: column; gap: 20px; }
       .audio-bar {
         padding: 12px 16px;
@@ -546,12 +675,75 @@ export function generateStandaloneReviewHtml(session, options = {}) {
       <div class="brand">VoiceTest Entwickler-Review</div>
       <div id="sessionMetaLine" class="top-meta"></div>
       <div class="top-actions">
-        <button id="topBugReportBtn" class="btn-secondary" type="button">Bug-Bericht (.md) laden</button>
         <button id="topCodeDownloadBtn" class="btn-primary" type="button">Playwright (.spec.ts) laden</button>
       </div>
     </header>
 
     <main class="workspace">
+      <section class="card" aria-label="Live-Replay im Browser">
+        <div class="replay-bar">
+          <div>
+            <h2 class="card-title">Live-Replay im Browser</h2>
+            <p id="replayStartUrlLabel" class="card-sub mono">Start-URL: —</p>
+          </div>
+          <div class="replay-controls">
+            <label class="inline-field" for="replaySpeedSelect">
+              Tempo
+              <select id="replaySpeedSelect">
+                <option value="400">Schnell (400 ms)</option>
+                <option value="900" selected>Normal (900 ms)</option>
+                <option value="2000">Langsam (2000 ms)</option>
+              </select>
+            </label>
+            <label class="inline-field" for="replayTimeoutSelect">
+              Auto-Wait
+              <select id="replayTimeoutSelect">
+                <option value="5000" selected>5 s</option>
+                <option value="10000">10 s</option>
+              </select>
+            </label>
+            <button id="startReplayBtn" class="btn-primary" type="button">Im Browser abspielen</button>
+            <button id="focusReplayTabBtn" class="btn-secondary" type="button" hidden>Zum Ziel-Tab wechseln</button>
+            <button id="resumeReplayBtn" class="btn-warn" type="button" hidden>Weiter abspielen</button>
+            <button id="abortReplayBtn" class="btn-danger" type="button" hidden>Abbrechen</button>
+          </div>
+        </div>
+        <div id="bridgeStatusBar" class="bridge-hint">
+          <span id="bridgeStatusText">Prüfe Verbindung zur VoiceTest-Chrome-Extension...</span>
+          <button id="recheckBridgeBtn" class="btn-secondary" type="button" hidden>Erneut prüfen</button>
+        </div>
+        <div id="replayStatusBar" class="replay-status-bar" hidden>
+          <span id="replayStatusText"></span>
+          <span id="replayStepCounter" class="mono"></span>
+        </div>
+        <details class="override-drawer">
+          <summary>Optional: Anderes Benutzerkonto / Werte überschreiben</summary>
+          <div class="override-grid">
+            <div>
+              <label class="field-label" for="overrideUsernameInput">Benutzername / E-Mail überschreiben (optional)</label>
+              <input id="overrideUsernameInput" type="text" autocomplete="off" placeholder="Leer lassen = aufgezeichneten Wert verwenden" />
+            </div>
+            <div>
+              <label class="field-label" for="overridePasswordModeSelect">Passwort-Verhalten</label>
+              <select id="overridePasswordModeSelect" style="width: 100%; padding: 8px 10px;">
+                <option value="pause" selected>Beim Passwort pausieren (manuell eingeben)</option>
+                <option value="temporary">Temporäres Passwort für diesen Lauf verwenden</option>
+              </select>
+            </div>
+            <div id="tempPasswordContainer" hidden>
+              <label class="field-label" for="overrideTempPasswordInput">Temporäres Passwort (nur im RAM)</label>
+              <input id="overrideTempPasswordInput" type="password" autocomplete="off" placeholder="Wird nach dem Lauf gelöscht" />
+            </div>
+            <div>
+              <label class="checkbox-row">
+                <input id="pauseOnUsernameCheckbox" type="checkbox" />
+                <span>Auch bei Benutzername-Feld pausieren</span>
+              </label>
+            </div>
+          </div>
+        </details>
+      </section>
+
       <div id="replayBanner" class="replay-banner" hidden>
         <span id="replayBannerText"></span>
         <span id="replayBannerMeta" class="mono"></span>
@@ -653,8 +845,25 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         var shotModeByEventId = {};
 
         var sessionMetaLine = document.getElementById("sessionMetaLine");
-        var topBugReportBtn = document.getElementById("topBugReportBtn");
         var topCodeDownloadBtn = document.getElementById("topCodeDownloadBtn");
+        var replayStartUrlLabel = document.getElementById("replayStartUrlLabel");
+        var replaySpeedSelect = document.getElementById("replaySpeedSelect");
+        var replayTimeoutSelect = document.getElementById("replayTimeoutSelect");
+        var startReplayBtn = document.getElementById("startReplayBtn");
+        var focusReplayTabBtn = document.getElementById("focusReplayTabBtn");
+        var resumeReplayBtn = document.getElementById("resumeReplayBtn");
+        var abortReplayBtn = document.getElementById("abortReplayBtn");
+        var bridgeStatusBar = document.getElementById("bridgeStatusBar");
+        var bridgeStatusText = document.getElementById("bridgeStatusText");
+        var recheckBridgeBtn = document.getElementById("recheckBridgeBtn");
+        var replayStatusBar = document.getElementById("replayStatusBar");
+        var replayStatusText = document.getElementById("replayStatusText");
+        var replayStepCounter = document.getElementById("replayStepCounter");
+        var overrideUsernameInput = document.getElementById("overrideUsernameInput");
+        var overridePasswordModeSelect = document.getElementById("overridePasswordModeSelect");
+        var tempPasswordContainer = document.getElementById("tempPasswordContainer");
+        var overrideTempPasswordInput = document.getElementById("overrideTempPasswordInput");
+        var pauseOnUsernameCheckbox = document.getElementById("pauseOnUsernameCheckbox");
         var replayBanner = document.getElementById("replayBanner");
         var replayBannerText = document.getElementById("replayBannerText");
         var replayBannerMeta = document.getElementById("replayBannerMeta");
@@ -737,7 +946,16 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         }
 
         function stepResultSummary(stepRes) {
-          if (!stepRes || stepRes.status === "pending") return null;
+          if (!stepRes) return null;
+          if (stepRes.status === "pending") {
+            if (replayState && replayState.status !== "idle") {
+              return { cls: "pending", text: "Ausstehend", error: null };
+            }
+            return null;
+          }
+          if (stepRes.status === "running") {
+            return { cls: "running", text: "Läuft...", error: null };
+          }
           if (stepRes.status === "passed") {
             return { cls: "passed", text: "Bestanden · " + stepRes.durationMs + " ms", error: null };
           }
@@ -967,24 +1185,262 @@ export function generateStandaloneReviewHtml(session, options = {}) {
           }
         }
 
+        var bridgeState = { connected: false, version: "" };
+        var bridgePendingRequests = {};
+        var bridgeSeq = 0;
+
+        function setBridgeDisconnectedHint() {
+          bridgeState.connected = false;
+          bridgeState.version = "";
+          bridgeStatusBar.className = "bridge-hint warn";
+          if (window.location.protocol === "file:") {
+            bridgeStatusText.innerHTML =
+              'Extension nicht aktiv auf <code class="mono">file://</code>. Falls VoiceTest Recorder installiert ist: unter <code class="mono">chrome://extensions</code> → Details <strong>„Zugriff auf Datei-URLs zulassen“</strong> aktivieren und Seite neu laden.';
+          } else {
+            bridgeStatusText.textContent =
+              "Für Live-Replay im Browser wird die installierte Chrome-Extension „VoiceTest Recorder“ benötigt (alternativ unten Playwright ausführen).";
+          }
+          recheckBridgeBtn.hidden = false;
+        }
+
+        function setBridgeConnectedHint(version) {
+          bridgeState.connected = true;
+          bridgeState.version = version || "";
+          bridgeStatusBar.className = "bridge-hint connected";
+          bridgeStatusText.textContent =
+            "VoiceTest-Extension verbunden" + (version ? " (v" + version + ")" : "") + " — Live-Replay im Browser bereit.";
+          recheckBridgeBtn.hidden = true;
+        }
+
+        function sendBridgeMessage(type, payload, timeoutMs) {
+          return new Promise(function (resolve, reject) {
+            bridgeSeq += 1;
+            var requestId = "vt_req_" + Date.now() + "_" + bridgeSeq;
+            var timer = setTimeout(function () {
+              delete bridgePendingRequests[requestId];
+              reject(new Error("Keine Antwort von der VoiceTest-Extension."));
+            }, timeoutMs || 1500);
+
+            bridgePendingRequests[requestId] = function (res) {
+              clearTimeout(timer);
+              delete bridgePendingRequests[requestId];
+              resolve(res);
+            };
+
+            window.postMessage(
+              {
+                source: "voicetest-standalone-review",
+                type: type,
+                requestId: requestId,
+                payload: payload,
+              },
+              "*"
+            );
+          });
+        }
+
+        function probeExtensionBridge() {
+          bridgeStatusBar.className = "bridge-hint";
+          bridgeStatusText.textContent = "Prüfe Verbindung zur VoiceTest-Chrome-Extension...";
+          recheckBridgeBtn.hidden = true;
+          sendBridgeMessage("VOICETEST_BRIDGE_PING", null, 700)
+            .then(function (msg) {
+              setBridgeConnectedHint((msg && msg.version) || "");
+            })
+            .catch(function () {
+              setBridgeDisconnectedHint();
+            });
+        }
+
+        function renderReplayControls() {
+          var status = (replayState && replayState.status) || "idle";
+          var isRunning = status === "running";
+          var isPaused = status === "paused_manual";
+          var isActive = isRunning || isPaused;
+          var hasEvents = events.length > 0;
+
+          startReplayBtn.disabled = !hasEvents || isActive;
+          focusReplayTabBtn.hidden = !isActive;
+          resumeReplayBtn.hidden = !isPaused;
+          abortReplayBtn.hidden = !isActive;
+
+          replayStatusBar.className = "replay-status-bar";
+          if (status === "idle") {
+            replayStatusBar.hidden = true;
+            replayStatusText.textContent = "";
+            replayStepCounter.textContent = "";
+          } else {
+            replayStatusBar.hidden = false;
+            var total = (replayState && replayState.totalSteps) || events.length || 0;
+            var currentStepNum = Math.min(total, Math.max(1, ((replayState && replayState.currentIndex) || 0) + 1));
+
+            if (isRunning) {
+              replayStatusBar.classList.add("running");
+              replayStatusText.textContent = "Replay läuft im Ziel-Tab (Schritt " + currentStepNum + "/" + total + ")...";
+              replayStepCounter.textContent = currentStepNum + " / " + total;
+            } else if (isPaused) {
+              replayStatusBar.classList.add("paused");
+              replayStatusText.textContent =
+                "Pausiert: " + ((replayState && replayState.pauseReason) || "Manuelle Eingabe erforderlich") + ". Im Ziel-Tab eingeben und danach „Weiter abspielen“ klicken.";
+              replayStepCounter.textContent = "Pause bei Schritt " + currentStepNum + " / " + total;
+            } else if (status === "completed") {
+              replayStatusBar.classList.add("passed");
+              replayStatusText.textContent = "Replay bestanden (" + total + "/" + total + " Schritte erfolgreich).";
+              replayStepCounter.textContent = total + " / " + total;
+            } else if (status === "failed") {
+              replayStatusBar.classList.add("failed");
+              replayStatusText.textContent = "Fehlgeschlagen: " + ((replayState && replayState.error) || "Schritt konnte nicht ausgeführt werden.");
+              replayStepCounter.textContent = "Fehler bei Schritt " + currentStepNum + " / " + total;
+            } else if (status === "aborted") {
+              replayStatusBar.classList.add("aborted");
+              replayStatusText.textContent = "Replay abgebrochen.";
+              replayStepCounter.textContent = "";
+            }
+          }
+
+          if (replayState && status !== "idle") {
+            replayBanner.hidden = false;
+            if (status === "completed") {
+              replayBanner.className = "replay-banner passed";
+              replayBannerText.textContent = "Live-Replay bestanden";
+            } else if (status === "failed") {
+              replayBanner.className = "replay-banner failed";
+              replayBannerText.textContent = "Live-Replay fehlgeschlagen: " + (replayState.error || "Fehler");
+            } else {
+              replayBanner.className = "replay-banner other";
+              replayBannerText.textContent = "Replay-Status: " + status;
+            }
+            replayBannerMeta.textContent = ((replayState && replayState.totalSteps) || events.length) + " Schritte";
+          } else {
+            replayBanner.hidden = true;
+          }
+        }
+
+        window.addEventListener("message", function (event) {
+          if (event.source !== window) return;
+          var msg = event.data;
+          if (!msg || msg.source !== "voicetest-extension-bridge") return;
+
+          if (msg.type === "VOICETEST_BRIDGE_PONG") {
+            setBridgeConnectedHint(msg.version || "");
+            if (msg.requestId && bridgePendingRequests[msg.requestId]) {
+              bridgePendingRequests[msg.requestId](msg);
+            }
+            return;
+          }
+
+          if (msg.type === "VOICETEST_BRIDGE_RESPONSE") {
+            if (msg.requestId && bridgePendingRequests[msg.requestId]) {
+              bridgePendingRequests[msg.requestId](msg.response);
+            }
+            return;
+          }
+
+          if (msg.type === "REPLAY_STATE_UPDATE" && msg.replayState) {
+            replayState = msg.replayState;
+            if (
+              replayState.status === "completed" ||
+              replayState.status === "failed" ||
+              replayState.status === "aborted"
+            ) {
+              overrideTempPasswordInput.value = "";
+            }
+            renderReplayControls();
+            renderTimeline();
+          }
+        });
+
         var dateLabel = session.recordedAt ? new Date(session.recordedAt).toLocaleString("de-DE") : "—";
+        var startUrlText = session.startUrl || (events[0] && events[0].url) || "—";
+        replayStartUrlLabel.textContent = "Start-URL: " + startUrlText;
         sessionMetaLine.textContent =
           (session.sessionId || "recording") + " · " + events.length + " Events · " + fmtMs(session.durationMs || 0) + " · " + dateLabel + (session.startUrl ? " · " + session.startUrl : "");
 
-        if (replayState) {
-          replayBanner.hidden = false;
-          if (replayState.status === "completed") {
-            replayBanner.className = "replay-banner passed";
-            replayBannerText.textContent = "Letztes Live-Replay bestanden";
-          } else if (replayState.status === "failed") {
-            replayBanner.className = "replay-banner failed";
-            replayBannerText.textContent = "Letztes Live-Replay fehlgeschlagen: " + (replayState.error || "Fehler");
-          } else {
-            replayBanner.className = "replay-banner other";
-            replayBannerText.textContent = "Replay-Status: " + replayState.status;
+        overridePasswordModeSelect.addEventListener("change", function () {
+          var isTemp = overridePasswordModeSelect.value === "temporary";
+          tempPasswordContainer.hidden = !isTemp;
+          if (!isTemp) overrideTempPasswordInput.value = "";
+        });
+
+        recheckBridgeBtn.addEventListener("click", probeExtensionBridge);
+
+        startReplayBtn.addEventListener("click", function () {
+          if (!events.length) return;
+          var passwordMode = overridePasswordModeSelect.value;
+          var temporaryPassword = passwordMode === "temporary" ? overrideTempPasswordInput.value : "";
+          if (passwordMode === "temporary" && !temporaryPassword) {
+            replayStatusBar.hidden = false;
+            replayStatusBar.className = "replay-status-bar failed";
+            replayStatusText.textContent = "Bitte ein temporäres Passwort eingeben oder auf Pause-Modus umschalten.";
+            overrideTempPasswordInput.focus();
+            return;
           }
-          replayBannerMeta.textContent = (replayState.totalSteps || events.length) + " Schritte";
-        }
+
+          sendBridgeMessage(
+            "VOICETEST_BRIDGE_START_REPLAY",
+            {
+              bundle: session,
+              stepDelayMs: Number(replaySpeedSelect.value || 900),
+              timeoutMs: Number(replayTimeoutSelect.value || 5000),
+              overrides: {
+                usernameOverride: overrideUsernameInput.value.trim(),
+                passwordMode: passwordMode,
+                temporaryPassword: temporaryPassword,
+                pauseOnUsername: Boolean(pauseOnUsernameCheckbox.checked),
+              },
+            },
+            2500
+          )
+            .then(function (res) {
+              setBridgeConnectedHint(bridgeState.version);
+              if (!res || !res.ok) {
+                replayStatusBar.hidden = false;
+                replayStatusBar.className = "replay-status-bar failed";
+                replayStatusText.textContent = (res && res.error) || "Replay konnte nicht gestartet werden.";
+                return;
+              }
+              replayState = res.replayState;
+              renderReplayControls();
+              renderTimeline();
+            })
+            .catch(function () {
+              setBridgeDisconnectedHint();
+              replayStatusBar.hidden = false;
+              replayStatusBar.className = "replay-status-bar failed";
+              replayStatusText.textContent =
+                window.location.protocol === "file:"
+                  ? "VoiceTest-Extension nicht erreichbar. Bitte unter chrome://extensions ‚Zugriff auf Datei-URLs zulassen‘ aktivieren und neu laden."
+                  : "VoiceTest-Extension nicht gefunden. Bitte prüfe, ob VoiceTest Recorder in Chrome aktiviert ist.";
+            });
+        });
+
+        resumeReplayBtn.addEventListener("click", function () {
+          sendBridgeMessage("VOICETEST_BRIDGE_RESUME_REPLAY", null, 1500)
+            .then(function (res) {
+              if (res && res.replayState) {
+                replayState = res.replayState;
+                renderReplayControls();
+                renderTimeline();
+              }
+            })
+            .catch(function () {});
+        });
+
+        abortReplayBtn.addEventListener("click", function () {
+          sendBridgeMessage("VOICETEST_BRIDGE_ABORT_REPLAY", null, 1500)
+            .then(function (res) {
+              if (res && res.replayState) {
+                replayState = res.replayState;
+                renderReplayControls();
+                renderTimeline();
+              }
+            })
+            .catch(function () {});
+        });
+
+        focusReplayTabBtn.addEventListener("click", function () {
+          sendBridgeMessage("VOICETEST_BRIDGE_FOCUS_TAB", null, 1500).catch(function () {});
+        });
 
         screenshotContainer.addEventListener("click", function (event) {
           var btn = event.target.closest("[data-shot-mode]");
@@ -1048,7 +1504,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         });
 
         document.addEventListener("keydown", function (e) {
-          if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+          if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT")) return;
           if (e.key === "Escape" && !lightbox.hidden) {
             closeLightbox();
             return;
@@ -1105,14 +1561,16 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         topCodeDownloadBtn.addEventListener("click", function () {
           triggerDownload(generatedTest.code, "text/plain;charset=utf-8", generatedTest.filename);
         });
-        topBugReportBtn.addEventListener("click", function () {
-          triggerDownload(bugReport.markdown, "text/markdown;charset=utf-8", bugReport.filename);
-        });
 
         initAudio();
+        renderReplayControls();
         renderTimeline();
         renderInspector();
         renderArtifact();
+        probeExtensionBridge();
+        setTimeout(function () {
+          if (!bridgeState.connected) probeExtensionBridge();
+        }, 350);
       })();
     </script>
   </body>
