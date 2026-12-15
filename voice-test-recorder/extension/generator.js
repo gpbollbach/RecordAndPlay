@@ -253,7 +253,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
     .replace(/>/g, "\\u003e")
     .replace(/&/g, "\\u0026");
 
-  const titleText = escapeHtmlAttr(`VoiceTest Entwickler-Review — ${safeSession.sessionId}`);
+  const titleText = escapeHtmlAttr(`RecordAndPlay Entwickler-Review — ${safeSession.sessionId}`);
 
   return `<!doctype html>
 <html lang="de">
@@ -672,7 +672,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
   </head>
   <body>
     <header class="topbar">
-      <div class="brand">VoiceTest Entwickler-Review</div>
+      <div class="brand">RecordAndPlay Entwickler-Review</div>
       <div id="sessionMetaLine" class="top-meta"></div>
       <div class="top-actions">
         <button id="topCodeDownloadBtn" class="btn-primary" type="button">Playwright (.spec.ts) laden</button>
@@ -709,7 +709,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
           </div>
         </div>
         <div id="bridgeStatusBar" class="bridge-hint">
-          <span id="bridgeStatusText">Prüfe Verbindung zur VoiceTest-Chrome-Extension...</span>
+          <span id="bridgeStatusText">Prüfe Verbindung zur RecordAndPlay-Chrome-Extension...</span>
           <button id="recheckBridgeBtn" class="btn-secondary" type="button" hidden>Erneut prüfen</button>
         </div>
         <div id="replayStatusBar" class="replay-status-bar" hidden>
@@ -1195,10 +1195,10 @@ export function generateStandaloneReviewHtml(session, options = {}) {
           bridgeStatusBar.className = "bridge-hint warn";
           if (window.location.protocol === "file:") {
             bridgeStatusText.innerHTML =
-              'Extension nicht aktiv auf <code class="mono">file://</code>. Falls VoiceTest Recorder installiert ist: unter <code class="mono">chrome://extensions</code> → Details <strong>„Zugriff auf Datei-URLs zulassen“</strong> aktivieren und Seite neu laden.';
+              'Extension nicht aktiv auf <code class="mono">file://</code>. Falls RecordAndPlay installiert ist: unter <code class="mono">chrome://extensions</code> → Details <strong>„Zugriff auf Datei-URLs zulassen“</strong> aktivieren und Seite neu laden.';
           } else {
             bridgeStatusText.textContent =
-              "Für Live-Replay im Browser wird die installierte Chrome-Extension „VoiceTest Recorder“ benötigt (alternativ unten Playwright ausführen).";
+              "Für Live-Replay im Browser wird die installierte Chrome-Extension „RecordAndPlay“ benötigt (alternativ unten Playwright ausführen).";
           }
           recheckBridgeBtn.hidden = false;
         }
@@ -1208,7 +1208,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
           bridgeState.version = version || "";
           bridgeStatusBar.className = "bridge-hint connected";
           bridgeStatusText.textContent =
-            "VoiceTest-Extension verbunden" + (version ? " (v" + version + ")" : "") + " — Live-Replay im Browser bereit.";
+            "RecordAndPlay-Extension verbunden" + (version ? " (v" + version + ")" : "") + " — Live-Replay im Browser bereit.";
           recheckBridgeBtn.hidden = true;
         }
 
@@ -1218,7 +1218,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
             var requestId = "vt_req_" + Date.now() + "_" + bridgeSeq;
             var timer = setTimeout(function () {
               delete bridgePendingRequests[requestId];
-              reject(new Error("Keine Antwort von der VoiceTest-Extension."));
+              reject(new Error("Keine Antwort von der RecordAndPlay-Extension."));
             }, timeoutMs || 1500);
 
             bridgePendingRequests[requestId] = function (res) {
@@ -1241,7 +1241,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
 
         function probeExtensionBridge() {
           bridgeStatusBar.className = "bridge-hint";
-          bridgeStatusText.textContent = "Prüfe Verbindung zur VoiceTest-Chrome-Extension...";
+          bridgeStatusText.textContent = "Prüfe Verbindung zur RecordAndPlay-Chrome-Extension...";
           recheckBridgeBtn.hidden = true;
           sendBridgeMessage("VOICETEST_BRIDGE_PING", null, 700)
             .then(function (msg) {
@@ -1409,8 +1409,8 @@ export function generateStandaloneReviewHtml(session, options = {}) {
               replayStatusBar.className = "replay-status-bar failed";
               replayStatusText.textContent =
                 window.location.protocol === "file:"
-                  ? "VoiceTest-Extension nicht erreichbar. Bitte unter chrome://extensions ‚Zugriff auf Datei-URLs zulassen‘ aktivieren und neu laden."
-                  : "VoiceTest-Extension nicht gefunden. Bitte prüfe, ob VoiceTest Recorder in Chrome aktiviert ist.";
+                  ? "RecordAndPlay-Extension nicht erreichbar. Bitte unter chrome://extensions ‚Zugriff auf Datei-URLs zulassen‘ aktivieren und neu laden."
+                  : "RecordAndPlay-Extension nicht gefunden. Bitte prüfe, ob RecordAndPlay in Chrome aktiviert ist.";
             });
         });
 

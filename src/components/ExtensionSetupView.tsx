@@ -22,7 +22,7 @@ export const ExtensionSetupView: React.FC = () => {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-2xl">
             <h1 className="text-xl font-bold text-slate-900">
-              Chrome Extension (Manifest V3) herunterladen &amp; einrichten
+              RecordAndPlay Chrome Extension (Manifest V3) herunterladen &amp; einrichten
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
               Die Erweiterung arbeitet vollständig <strong>ohne Server und ohne KI-APIs</strong> direkt in Chrome: Sie erfasst DOM-Interaktionen (Passwörter als <code className="font-mono">***MASKED***</code>), JPEG-Screenshots sowie <code className="font-mono">audio/webm</code>-Aufnahmen und erzeugt den Playwright- oder Selenium-Testcode direkt lokal im Popup oder im integrierten Review-Tab.
@@ -31,7 +31,7 @@ export const ExtensionSetupView: React.FC = () => {
 
           <a
             href="/api/extension.zip"
-            download="voicetest-recorder-extension.zip"
+            download="recordandplay-extension.zip"
             className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors whitespace-nowrap shrink-0"
           >
             <Download className="w-4 h-4" aria-hidden="true" />
@@ -85,7 +85,7 @@ export const ExtensionSetupView: React.FC = () => {
             <div>
               <div className="font-semibold text-slate-900">ZIP entpacken oder Projektordner öffnen</div>
               <p className="text-slate-600 mt-0.5">
-                Entpacke <code className="font-mono">voicetest-recorder-extension.zip</code> in einen lokalen Ordner (im Repository liegt sie ebenfalls unter <code className="font-mono">voice-test-recorder/extension/</code>).
+                Entpacke <code className="font-mono">recordandplay-extension.zip</code> in einen lokalen Ordner (im Repository liegt sie ebenfalls unter <code className="font-mono">voice-test-recorder/extension/</code>).
               </p>
             </div>
           </li>

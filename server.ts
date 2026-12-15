@@ -305,7 +305,7 @@ async function startServer(): Promise<void> {
     }
     const buffer = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
     res.setHeader("Content-Type", "application/zip");
-    res.setHeader("Content-Disposition", 'attachment; filename="voicetest-recorder-extension.zip"');
+    res.setHeader("Content-Disposition", 'attachment; filename="recordandplay-extension.zip"');
     res.send(buffer);
   });
 

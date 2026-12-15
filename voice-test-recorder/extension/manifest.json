@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "VoiceTest Recorder",
-  "version": "1.2.3",
+  "name": "RecordAndPlay",
+  "version": "1.2.4",
   "description": "Zeichnet Browser-Walkthroughs (DOM-Events, Screenshots und optionales Audio) für Playwright TypeScript und Live-Replay lokal auf.",
   "permissions": [
     "activeTab",
@@ -15,7 +15,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "VoiceTest Recorder"
+    "default_title": "RecordAndPlay"
   },
   "background": {
     "service_worker": "background.js"
