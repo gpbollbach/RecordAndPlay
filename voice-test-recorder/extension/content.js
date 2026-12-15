@@ -149,6 +149,37 @@
     };
   }
 
+  let lastPreCaptureSentMs = 0;
+
+  function emitPreCapture() {
+    if (!isRecording) return;
+    const now = Date.now();
+    if (now - lastPreCaptureSentMs < 220) return;
+    lastPreCaptureSentMs = now;
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: "PRE_CAPTURE_SCREENSHOT",
+          preCaptureEpochMs: now,
+        },
+        () => {
+          void chrome.runtime.lastError;
+        }
+      );
+    } catch {
+      // Ignore messaging errors if extension context invalidated
+    }
+  }
+
+  function isIgnoredClickTarget(target) {
+    return (
+      (target instanceof HTMLInputElement &&
+        !["button", "submit", "reset", "checkbox", "radio"].includes((target.type || "").toLowerCase())) ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement
+    );
+  }
+
   function emitEvent(eventType, targetEl, explicitValue = null) {
     if (!isRecording || !(targetEl instanceof Element)) return;
 
@@ -175,18 +206,43 @@
   }
 
   document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (!isRecording) return;
+      if (typeof event.button === "number" && event.button !== 0 && event.pointerType === "mouse") {
+        return;
+      }
+      const target = resolveSemanticTarget(event.target);
+      if (!target || isIgnoredClickTarget(target)) return;
+      emitPreCapture();
+    },
+    true
+  );
+
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (!isRecording || event.repeat) return;
+      if (event.key === "Enter") {
+        emitPreCapture();
+        return;
+      }
+      if (event.key === " " || event.code === "Space") {
+        const target = resolveSemanticTarget(event.target);
+        if (target && !isIgnoredClickTarget(target)) {
+          emitPreCapture();
+        }
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
     "click",
     (event) => {
       if (!isRecording) return;
       const target = resolveSemanticTarget(event.target);
-      if (!target) return;
-
-      if (
-        (target instanceof HTMLInputElement &&
-          !["button", "submit", "reset", "checkbox", "radio"].includes((target.type || "").toLowerCase())) ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement
-      ) {
+      if (!target || isIgnoredClickTarget(target)) {
         return;
       }
 

@@ -1,11 +1,14 @@
 const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
 const DEFAULT_BACKEND_URL = "http://localhost:3000";
-const MIN_CAPTURE_INTERVAL_MS = 650;
+const MIN_CAPTURE_INTERVAL_MS = 520;
 
 let inMemoryLastBundle = null;
 let lastCaptureEpochMs = 0;
 let captureQueuePromise = Promise.resolve();
 let stateWriteChain = Promise.resolve();
+let isRecordingFast = null;
+let preCaptureSlot = null;
+const pendingScreenshotAttachments = new Set();
 
 function getDefaultState() {
   return {
@@ -46,7 +49,9 @@ chrome.runtime.onInstalled?.addListener(() => {
 
 async function readState() {
   const result = await chrome.storage.local.get(["recordingState"]);
-  return { ...getDefaultState(), ...(result.recordingState || {}) };
+  const merged = { ...getDefaultState(), ...(result.recordingState || {}) };
+  isRecordingFast = merged.status === "recording";
+  return merged;
 }
 
 function mutateState(mutator) {
@@ -119,38 +124,78 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function enqueueScreenshotCapture(windowId, eventId) {
-  captureQueuePromise = captureQueuePromise
-    .then(async () => {
-      const elapsed = Date.now() - lastCaptureEpochMs;
-      if (elapsed < MIN_CAPTURE_INTERVAL_MS) {
-        await sleep(MIN_CAPTURE_INTERVAL_MS - elapsed);
-      }
-      lastCaptureEpochMs = Date.now();
+function captureVisibleTabRateLimited(windowId) {
+  const captureTask = captureQueuePromise.then(async () => {
+    const elapsed = Date.now() - lastCaptureEpochMs;
+    if (elapsed < MIN_CAPTURE_INTERVAL_MS) {
+      await sleep(MIN_CAPTURE_INTERVAL_MS - elapsed);
+    }
+    lastCaptureEpochMs = Date.now();
 
+    try {
       const dataUrl = await chrome.tabs.captureVisibleTab(windowId ?? null, {
         format: "jpeg",
         quality: 60,
       });
+      return dataUrl || null;
+    } catch {
+      return null;
+    }
+  });
 
-      if (!dataUrl) return;
+  captureQueuePromise = captureTask.then(
+    () => undefined,
+    () => undefined
+  );
 
-      await mutateState((state) => {
-        const idx = state.events.findIndex((evt) => evt.eventId === eventId);
-        if (idx >= 0) {
-          state.events[idx] = {
-            ...state.events[idx],
-            screenshotDataUrl: dataUrl,
-          };
-        }
-        return state;
-      });
-    })
-    .catch(() => {
-      // Rate limit or restricted chrome:// page: keep the DOM event even if screenshot fails
-    });
+  return captureTask;
+}
 
-  return captureQueuePromise;
+function resolveScreenshotPromiseForEvent(eventType, tabId, windowId) {
+  if (isRecordingFast === false) {
+    return null;
+  }
+
+  const now = Date.now();
+  const matchesPreCapture =
+    preCaptureSlot &&
+    tabId != null &&
+    preCaptureSlot.tabId === tabId &&
+    now - preCaptureSlot.startedAtEpochMs <= 1800;
+
+  if (eventType === "click") {
+    if (matchesPreCapture && !preCaptureSlot.usedByClick) {
+      preCaptureSlot.usedByClick = true;
+      preCaptureSlot.clickConsumedAtMs = now;
+      return preCaptureSlot.promise;
+    }
+    return captureVisibleTabRateLimited(windowId);
+  }
+
+  if (eventType === "submit") {
+    if (
+      matchesPreCapture &&
+      (!preCaptureSlot.usedByClick ||
+        (preCaptureSlot.clickConsumedAtMs > 0 && now - preCaptureSlot.clickConsumedAtMs <= 350))
+    ) {
+      preCaptureSlot.usedByClick = true;
+      if (!preCaptureSlot.clickConsumedAtMs) {
+        preCaptureSlot.clickConsumedAtMs = now;
+      }
+      return preCaptureSlot.promise;
+    }
+    return captureVisibleTabRateLimited(windowId);
+  }
+
+  if (eventType === "change") {
+    if (matchesPreCapture && now - preCaptureSlot.startedAtEpochMs <= 350) {
+      // Blur caused by pressing a button/link: share pre-capture without consuming it for the upcoming click
+      return preCaptureSlot.promise;
+    }
+    return captureVisibleTabRateLimited(windowId);
+  }
+
+  return captureVisibleTabRateLimited(windowId);
 }
 
 function sanitizeStateForUi(state) {
@@ -188,6 +233,8 @@ async function handleStartRecording(options = {}) {
   const startUrl = activeTab?.url || "";
 
   inMemoryLastBundle = null;
+  preCaptureSlot = null;
+  isRecordingFast = true;
 
   const nextState = await mutateState((state) => ({
     ...state,
@@ -223,12 +270,23 @@ async function handleStartRecording(options = {}) {
 async function handleStopRecording() {
   const current = await readState();
   if (current.status !== "recording") {
+    isRecordingFast = false;
+    preCaptureSlot = null;
     syncActionBadge(current.status);
     return { ok: false, error: "Aktuell läuft keine Aufnahme." };
   }
 
-  // Wait briefly for in-flight screenshot captures to attach before sealing bundle
-  await Promise.race([captureQueuePromise, sleep(1500)]);
+  isRecordingFast = false;
+  preCaptureSlot = null;
+
+  // Wait briefly for in-flight screenshot captures and state attachments before sealing bundle
+  await Promise.race([
+    Promise.allSettled([
+      captureQueuePromise,
+      ...Array.from(pendingScreenshotAttachments),
+    ]),
+    sleep(1500),
+  ]);
 
   let audioResult = { mimeType: "audio/webm", audioBase64: "", sizeBytes: 0 };
   if (current.recordAudio || (await hasOffscreenDocument())) {
@@ -937,6 +995,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message?.type === "RESET_SESSION") {
     inMemoryLastBundle = null;
+    isRecordingFast = false;
+    preCaptureSlot = null;
     replayRuntime.runToken += 1;
     if (replayRuntime.pauseResolver) {
       replayRuntime.pauseResolver("abort");
@@ -968,6 +1028,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === "PRE_CAPTURE_SCREENSHOT") {
+    const tabId = sender?.tab?.id ?? null;
+    const windowId = sender?.tab?.windowId ?? null;
+    if (isRecordingFast === false || tabId == null) {
+      sendResponse({ ok: false });
+      return false;
+    }
+
+    const now = Date.now();
+    if (
+      preCaptureSlot &&
+      preCaptureSlot.tabId === tabId &&
+      !preCaptureSlot.usedByClick &&
+      now - preCaptureSlot.startedAtEpochMs < 220
+    ) {
+      sendResponse({ ok: true, reused: true });
+      return false;
+    }
+
+    const promise = captureVisibleTabRateLimited(windowId);
+    preCaptureSlot = {
+      tabId,
+      windowId,
+      startedAtEpochMs: now,
+      promise,
+      usedByClick: false,
+      clickConsumedAtMs: 0,
+    };
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (message?.type === "RECORD_DOM_EVENT") {
     const payload = message.payload;
     if (!payload) {
@@ -975,7 +1067,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
 
-    mutateState((state) => {
+    const tabId = sender?.tab?.id ?? null;
+    const windowId = sender?.tab?.windowId ?? null;
+    // Start or claim screenshot immediately BEFORE waiting on chrome.storage.local
+    const screenshotPromise = resolveScreenshotPromiseForEvent(payload.eventType, tabId, windowId);
+
+    const mutatePromise = mutateState((state) => {
       if (state.status !== "recording") return state;
       const timestampMs = Math.max(
         0,
@@ -994,14 +1091,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         ...state,
         events: [...state.events, record],
       };
-    })
-      .then((state) => {
-        if (state.status === "recording") {
-          const windowId = sender?.tab?.windowId ?? null;
-          enqueueScreenshotCapture(windowId, payload.eventId);
-        }
-        sendResponse({ ok: true });
-      })
+    });
+
+    if (screenshotPromise) {
+      const attachPromise = (async () => {
+        const [savedState, dataUrl] = await Promise.all([mutatePromise, screenshotPromise]);
+        if (savedState.status !== "recording" || !dataUrl) return;
+        await mutateState((state) => {
+          const idx = state.events.findIndex((evt) => evt.eventId === payload.eventId);
+          if (idx >= 0) {
+            state.events[idx] = {
+              ...state.events[idx],
+              screenshotDataUrl: dataUrl,
+            };
+          }
+          return state;
+        });
+      })()
+        .catch(() => {})
+        .finally(() => {
+          pendingScreenshotAttachments.delete(attachPromise);
+        });
+      pendingScreenshotAttachments.add(attachPromise);
+    }
+
+    mutatePromise
+      .then(() => sendResponse({ ok: true }))
       .catch(() => sendResponse({ ok: false }));
     return true;
   }
