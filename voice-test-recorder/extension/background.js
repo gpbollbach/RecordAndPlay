@@ -14,6 +14,7 @@ function getDefaultState() {
     startedAtEpochMs: null,
     startUrl: null,
     backendUrl: DEFAULT_BACKEND_URL,
+    preferredFramework: "playwright-ts",
     micGranted: false,
     events: [],
     lastBundleMeta: null,
@@ -230,6 +231,7 @@ async function handleStopRecording() {
       recordedAt: bundle.recordedAt,
       startUrl: bundle.startUrl,
       durationMs: bundle.durationMs,
+      hasAudio: Boolean(bundle.audioBase64 && bundle.audioBase64.length > 0),
       events: bundle.events.map(({ screenshotDataUrl: _omit, ...rest }) => rest),
     },
     hasBufferedBundle: true,
@@ -301,6 +303,450 @@ async function handleUploadLastSession(backendUrlOverride) {
   }
 }
 
+// ---------------- Live Browser Replay Orchestration ----------------
+
+let replayState = {
+  status: "idle", // idle | running | paused_manual | completed | failed | aborted
+  tabId: null,
+  currentIndex: -1,
+  totalSteps: 0,
+  pauseReason: null,
+  pauseEventId: null,
+  stepDelayMs: 900,
+  timeoutMs: 6000,
+  stepResults: {},
+  error: null,
+};
+
+let replayRuntime = {
+  runToken: 0,
+  bundle: null,
+  overrides: null,
+  pauseResolver: null,
+};
+
+function broadcastReplayState() {
+  chrome.runtime
+    .sendMessage({
+      type: "REPLAY_STATE_UPDATE",
+      replayState,
+    })
+    .catch(() => {
+      // Review tab might not be listening at the moment
+    });
+}
+
+function isUsernameField(meta = {}) {
+  if (meta.inputType === "password") return false;
+  if (meta.inputType === "email") return true;
+  const hay = [meta.id, meta.name, meta.dataTestId, meta.ariaLabel, meta.placeholder]
+    .filter(Boolean)
+    .join(" ");
+  return /(user|username|benutzer|login|e-?mail|account)/i.test(hay);
+}
+
+function collectEventAssertions(bundle, evt) {
+  const assertions = [];
+  if (evt.expectedAssertion?.trim()) {
+    assertions.push(evt.expectedAssertion.trim());
+  }
+  for (const seg of bundle.transcriptSegments || []) {
+    if (
+      seg.matchedEventId === evt.eventId &&
+      seg.detectedAssertion &&
+      !assertions.includes(seg.detectedAssertion)
+    ) {
+      assertions.push(seg.detectedAssertion);
+    }
+  }
+  return assertions;
+}
+
+function resolveReplayStepInput(evt, overrides = {}) {
+  const meta = evt.elementMeta || {};
+  const isPassword = evt.value === "***MASKED***" || meta.inputType === "password";
+  const isInputAction = evt.eventType === "change" || evt.eventType === "input";
+  const isUsername = !isPassword && isInputAction && isUsernameField(meta);
+
+  if (isPassword) {
+    if (overrides.passwordMode === "temporary" && overrides.temporaryPassword) {
+      return {
+        effectiveValue: overrides.temporaryPassword,
+        pauseOnly: false,
+        pauseReason: null,
+        overrideUsed: "Temporäres Passwort",
+      };
+    }
+    return {
+      effectiveValue: null,
+      pauseOnly: true,
+      pauseReason: "Passwort manuell im Ziel-Tab eingeben",
+      overrideUsed: "Manuelle Eingabe (Pause)",
+    };
+  }
+
+  if (isUsername && overrides.pauseOnUsername) {
+    return {
+      effectiveValue: null,
+      pauseOnly: true,
+      pauseReason: "Benutzername manuell im Ziel-Tab eingeben",
+      overrideUsed: "Manuelle Eingabe (Pause)",
+    };
+  }
+
+  if (evt.pauseBeforeInput && isInputAction) {
+    return {
+      effectiveValue: null,
+      pauseOnly: true,
+      pauseReason: "Manuelle Eingabe für diesen Schritt angefordert",
+      overrideUsed: "Schritt-Pause",
+    };
+  }
+
+  if (isInputAction && evt.replayValueOverride != null && String(evt.replayValueOverride).trim() !== "") {
+    return {
+      effectiveValue: String(evt.replayValueOverride),
+      pauseOnly: false,
+      pauseReason: null,
+      overrideUsed: "Schritt-Override",
+    };
+  }
+
+  if (isUsername && overrides.usernameOverride && String(overrides.usernameOverride).trim() !== "") {
+    return {
+      effectiveValue: String(overrides.usernameOverride).trim(),
+      pauseOnly: false,
+      pauseReason: null,
+      overrideUsed: "Anderes Benutzerkonto",
+    };
+  }
+
+  return {
+    effectiveValue: evt.value,
+    pauseOnly: false,
+    pauseReason: null,
+    overrideUsed: null,
+  };
+}
+
+function waitForTabComplete(tabId, maxWaitMs = 15000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timerId = null;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timerId) clearTimeout(timerId);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      resolve();
+    };
+
+    const onUpdated = (updatedTabId, changeInfo) => {
+      if (updatedTabId === tabId && changeInfo.status === "complete") {
+        finish();
+      }
+    };
+
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    timerId = setTimeout(finish, maxWaitMs);
+
+    chrome.tabs.get(tabId, (tab) => {
+      if (chrome.runtime.lastError || !tab) {
+        finish();
+        return;
+      }
+      if (tab.status === "complete") {
+        finish();
+      }
+    });
+  });
+}
+
+function sendTabMessage(tabId, message) {
+  return new Promise((resolve, reject) => {
+    chrome.tabs.sendMessage(tabId, message, (response) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+      resolve(response);
+    });
+  });
+}
+
+async function ensureReplayContentScript(tabId) {
+  try {
+    const pong = await sendTabMessage(tabId, { type: "REPLAY_PING" });
+    if (pong?.ok) return;
+  } catch {
+    // Inject content script below
+  }
+
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: ["content.js"],
+  });
+  await sleep(150);
+}
+
+async function runReplayLoop(runToken) {
+  const bundle = replayRuntime.bundle;
+  const overrides = replayRuntime.overrides || {};
+  const events = bundle?.events || [];
+
+  try {
+    await waitForTabComplete(replayState.tabId, 15000);
+    if (replayRuntime.runToken !== runToken) return;
+    await sleep(300);
+    await ensureReplayContentScript(replayState.tabId);
+
+    for (let idx = 0; idx < events.length; idx += 1) {
+      if (replayRuntime.runToken !== runToken) return;
+
+      const evt = events[idx];
+      const stepStartMs = Date.now();
+      const assertions = collectEventAssertions(bundle, evt);
+      const resolution = resolveReplayStepInput(evt, overrides);
+
+      replayState = {
+        ...replayState,
+        status: "running",
+        currentIndex: idx,
+        pauseReason: null,
+        pauseEventId: null,
+        stepResults: {
+          ...replayState.stepResults,
+          [evt.eventId]: {
+            status: "running",
+            durationMs: 0,
+            usedLocator: null,
+            error: null,
+            overrideUsed: resolution.overrideUsed,
+          },
+        },
+      };
+      broadcastReplayState();
+
+      await ensureReplayContentScript(replayState.tabId);
+      if (replayRuntime.runToken !== runToken) return;
+
+      let stepRes;
+      try {
+        stepRes = await sendTabMessage(replayState.tabId, {
+          type: "REPLAY_EXECUTE_STEP",
+          payload: {
+            event: evt,
+            effectiveValue: resolution.effectiveValue,
+            pauseOnly: resolution.pauseOnly,
+            assertions: resolution.pauseOnly ? [] : assertions,
+            timeoutMs: replayState.timeoutMs,
+          },
+        });
+      } catch {
+        // Tab likely navigated mid-message; wait for load and retry once
+        await waitForTabComplete(replayState.tabId, 12000);
+        if (replayRuntime.runToken !== runToken) return;
+        await ensureReplayContentScript(replayState.tabId);
+        stepRes = await sendTabMessage(replayState.tabId, {
+          type: "REPLAY_EXECUTE_STEP",
+          payload: {
+            event: evt,
+            effectiveValue: resolution.effectiveValue,
+            pauseOnly: resolution.pauseOnly,
+            assertions: resolution.pauseOnly ? [] : assertions,
+            timeoutMs: replayState.timeoutMs,
+          },
+        });
+      }
+
+      if (replayRuntime.runToken !== runToken) return;
+
+      if (!stepRes?.ok) {
+        replayState = {
+          ...replayState,
+          status: "failed",
+          error: stepRes?.error || "Schritt fehlgeschlagen.",
+          stepResults: {
+            ...replayState.stepResults,
+            [evt.eventId]: {
+              status: "failed",
+              durationMs: Date.now() - stepStartMs,
+              usedLocator: stepRes?.usedLocator || null,
+              error: stepRes?.error || "Schritt fehlgeschlagen.",
+              overrideUsed: resolution.overrideUsed,
+            },
+          },
+        };
+        broadcastReplayState();
+        replayRuntime.overrides = null;
+        return;
+      }
+
+      if (stepRes.paused) {
+        replayState = {
+          ...replayState,
+          status: "paused_manual",
+          pauseReason: resolution.pauseReason || "Manuelle Eingabe im Ziel-Tab erforderlich",
+          pauseEventId: evt.eventId,
+          stepResults: {
+            ...replayState.stepResults,
+            [evt.eventId]: {
+              status: "paused",
+              durationMs: Date.now() - stepStartMs,
+              usedLocator: stepRes.usedLocator || null,
+              error: null,
+              overrideUsed: resolution.overrideUsed,
+            },
+          },
+        };
+        broadcastReplayState();
+
+        // Switch focus to target tab so user can type password immediately
+        chrome.tabs.update(replayState.tabId, { active: true }).catch(() => {});
+
+        const resumeAction = await new Promise((resolve) => {
+          replayRuntime.pauseResolver = resolve;
+        });
+        replayRuntime.pauseResolver = null;
+
+        if (replayRuntime.runToken !== runToken || resumeAction === "abort") {
+          return;
+        }
+
+        // Verify any assertions attached to the paused step after manual input
+        if (assertions.length > 0) {
+          await ensureReplayContentScript(replayState.tabId);
+          const assertRes = await sendTabMessage(replayState.tabId, {
+            type: "REPLAY_VERIFY_ASSERTIONS",
+            payload: { assertions, timeoutMs: replayState.timeoutMs },
+          });
+          if (!assertRes?.ok) {
+            replayState = {
+              ...replayState,
+              status: "failed",
+              error: assertRes?.error || "Assertion nach manueller Eingabe fehlgeschlagen.",
+              stepResults: {
+                ...replayState.stepResults,
+                [evt.eventId]: {
+                  status: "failed",
+                  durationMs: Date.now() - stepStartMs,
+                  usedLocator: stepRes.usedLocator || null,
+                  error: assertRes?.error || "Assertion fehlgeschlagen.",
+                  overrideUsed: resolution.overrideUsed,
+                },
+              },
+            };
+            broadcastReplayState();
+            replayRuntime.overrides = null;
+            return;
+          }
+        }
+      }
+
+      replayState = {
+        ...replayState,
+        status: "running",
+        pauseReason: null,
+        pauseEventId: null,
+        stepResults: {
+          ...replayState.stepResults,
+          [evt.eventId]: {
+            status: "passed",
+            durationMs: Date.now() - stepStartMs,
+            usedLocator: stepRes.usedLocator || null,
+            error: null,
+            overrideUsed: resolution.overrideUsed,
+          },
+        },
+      };
+      broadcastReplayState();
+
+      if (idx < events.length - 1) {
+        await sleep(replayState.stepDelayMs);
+        await waitForTabComplete(replayState.tabId, 10000);
+      }
+    }
+
+    if (replayRuntime.runToken !== runToken) return;
+    replayState = {
+      ...replayState,
+      status: "completed",
+      currentIndex: events.length - 1,
+      pauseReason: null,
+      pauseEventId: null,
+    };
+    replayRuntime.overrides = null;
+    broadcastReplayState();
+  } catch (err) {
+    if (replayRuntime.runToken !== runToken) return;
+    replayState = {
+      ...replayState,
+      status: "failed",
+      error: err?.message || "Unerwarteter Replay-Fehler.",
+    };
+    replayRuntime.overrides = null;
+    broadcastReplayState();
+  }
+}
+
+async function handleStartReplay(payload) {
+  const bundle = payload?.bundle || (await getBufferedBundle());
+  if (!bundle || !Array.isArray(bundle.events) || bundle.events.length === 0) {
+    return { ok: false, error: "Keine Events zum Abspielen vorhanden." };
+  }
+
+  const startUrl = bundle.startUrl || bundle.events[0]?.url;
+  if (!startUrl || !/^https?:/i.test(startUrl)) {
+    return {
+      ok: false,
+      error: "Ungültige Start-URL. Live-Replay unterstützt nur http:// oder https:// Seiten.",
+    };
+  }
+
+  if (replayRuntime.pauseResolver) {
+    replayRuntime.pauseResolver("abort");
+    replayRuntime.pauseResolver = null;
+  }
+
+  const runToken = replayRuntime.runToken + 1;
+  replayRuntime = {
+    runToken,
+    bundle,
+    overrides: payload?.overrides || {},
+    pauseResolver: null,
+  };
+
+  const initialResults = {};
+  for (const evt of bundle.events) {
+    initialResults[evt.eventId] = {
+      status: "pending",
+      durationMs: 0,
+      usedLocator: null,
+      error: null,
+      overrideUsed: null,
+    };
+  }
+
+  const tab = await chrome.tabs.create({ url: startUrl, active: true });
+  replayState = {
+    status: "running",
+    tabId: tab.id ?? null,
+    currentIndex: 0,
+    totalSteps: bundle.events.length,
+    pauseReason: null,
+    pauseEventId: null,
+    stepDelayMs: Number(payload?.stepDelayMs ?? 900),
+    timeoutMs: Number(payload?.timeoutMs ?? 6000),
+    stepResults: initialResults,
+    error: null,
+  };
+  broadcastReplayState();
+
+  void runReplayLoop(runToken);
+  return { ok: true, replayState };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.target === "offscreen") {
     return false;
@@ -315,6 +761,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message?.type === "SET_BACKEND_URL") {
     mutateState((state) => ({ ...state, backendUrl: message.backendUrl || DEFAULT_BACKEND_URL }))
+      .then((state) => sendResponse({ ok: true, state: sanitizeStateForUi(state) }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === "SET_FRAMEWORK") {
+    mutateState((state) => ({
+      ...state,
+      preferredFramework: message.framework || "playwright-ts",
+    }))
       .then((state) => sendResponse({ ok: true, state: sanitizeStateForUi(state) }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
@@ -355,12 +811,122 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === "UPDATE_BUFFERED_BUNDLE") {
+    const incoming = message.bundle;
+    if (!incoming || !Array.isArray(incoming.events)) {
+      sendResponse({ ok: false, error: "Ungültiges Session-Bundle." });
+      return false;
+    }
+    inMemoryLastBundle = incoming;
+    chrome.storage.local.set({ lastFullBundle: incoming }).catch(() => {});
+    mutateState((state) => ({
+      ...state,
+      status: state.status === "idle" ? "stopped" : state.status,
+      lastBundleMeta: {
+        sessionId: incoming.sessionId,
+        recordedAt: incoming.recordedAt,
+        startUrl: incoming.startUrl,
+        durationMs: incoming.durationMs || 0,
+        hasAudio: Boolean(incoming.audioBase64 && incoming.audioBase64.length > 0),
+        events: incoming.events.map(({ screenshotDataUrl: _omit, ...rest }) => rest),
+      },
+      hasBufferedBundle: true,
+    }))
+      .then((state) => sendResponse({ ok: true, state: sanitizeStateForUi(state) }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === "OPEN_REVIEW_TAB") {
+    const reviewUrl = chrome.runtime.getURL("review.html");
+    chrome.tabs
+      .query({ url: reviewUrl })
+      .then((tabs) => {
+        if (tabs.length > 0 && tabs[0].id != null) {
+          return chrome.tabs.update(tabs[0].id, { active: true });
+        }
+        return chrome.tabs.create({ url: reviewUrl });
+      })
+      .then(() => sendResponse({ ok: true }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === "START_REPLAY") {
+    handleStartReplay(message.payload)
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === "RESUME_REPLAY") {
+    if (replayRuntime.pauseResolver) {
+      replayRuntime.pauseResolver("resume");
+    }
+    sendResponse({ ok: true, replayState });
+    return false;
+  }
+
+  if (message?.type === "ABORT_REPLAY") {
+    replayRuntime.runToken += 1;
+    if (replayRuntime.pauseResolver) {
+      replayRuntime.pauseResolver("abort");
+      replayRuntime.pauseResolver = null;
+    }
+    replayRuntime.overrides = null;
+    replayState = {
+      ...replayState,
+      status: "aborted",
+      pauseReason: null,
+      pauseEventId: null,
+    };
+    broadcastReplayState();
+    sendResponse({ ok: true, replayState });
+    return false;
+  }
+
+  if (message?.type === "FOCUS_REPLAY_TAB") {
+    if (replayState.tabId != null) {
+      chrome.tabs
+        .update(replayState.tabId, { active: true })
+        .then(() => sendResponse({ ok: true }))
+        .catch((err) => sendResponse({ ok: false, error: err.message }));
+      return true;
+    }
+    sendResponse({ ok: false, error: "Kein aktiver Replay-Tab vorhanden." });
+    return false;
+  }
+
+  if (message?.type === "GET_REPLAY_STATE") {
+    sendResponse({ ok: true, replayState });
+    return false;
+  }
+
   if (message?.type === "RESET_SESSION") {
     inMemoryLastBundle = null;
+    replayRuntime.runToken += 1;
+    if (replayRuntime.pauseResolver) {
+      replayRuntime.pauseResolver("abort");
+      replayRuntime.pauseResolver = null;
+    }
+    replayRuntime.overrides = null;
+    replayState = {
+      status: "idle",
+      tabId: null,
+      currentIndex: -1,
+      totalSteps: 0,
+      pauseReason: null,
+      pauseEventId: null,
+      stepDelayMs: 900,
+      timeoutMs: 6000,
+      stepResults: {},
+      error: null,
+    };
     chrome.storage.local.remove(["lastFullBundle"]).catch(() => {});
     mutateState((state) => ({
       ...getDefaultState(),
       backendUrl: state.backendUrl,
+      preferredFramework: state.preferredFramework,
       micGranted: state.micGranted,
     }))
       .then((state) => sendResponse({ ok: true, state: sanitizeStateForUi(state) }))
@@ -408,3 +974,4 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return false;
 });
+

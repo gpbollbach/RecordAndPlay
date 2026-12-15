@@ -1,25 +1,26 @@
-# VoiceTest Studio — Chrome Extension & Test-Workbench
+# VoiceTest Studio — Serverlose Chrome Extension & Optionales Test-Studio
 
-Dieses Projekt besteht aus zwei aufeinander abgestimmten Teilen:
+Dieses Projekt bietet zwei Betriebsarten:
 
-1. **Chrome Extension (Manifest V3)** unter `voice-test-recorder/extension/`:
-   Zeichnet auf beliebigen Client-Rechnern **ohne lokale KI-Modelle oder KI-APIs** DOM-Events (`click`, `change`, `submit` inkl. Passwort-Maskierung `***MASKED***`), rate-limit-geschützte Viewport-Screenshots (`JPEG`, Qualität 60 %) und Mikrofon-Audio (`audio/webm`, via Offscreen Document) auf.
-2. **Node.js Express Backend & Test-Studio** (`server.ts` + React-App):
-   Empfängt Aufnahmen direkt per HTTP POST (`CORS` aktiviert) oder über den manuellen `session.json`-Upload, spielt das Audio synchron zur Event- und Screenshot-Timeline ab, ermöglicht die nachträgliche manuelle Transkription (Fließtext, `[mm:ss]`-Zeilen, SRT/VTT oder Schritt-Notizen) und generiert sofort ausführbaren Testcode für **Playwright (TypeScript)**, **Playwright (Python)** und **Selenium (Python)**.
+1. **Serverlose Chrome Extension (Manifest V3)** unter `voice-test-recorder/extension/`:
+   Läuft **vollständig ohne Server und ohne KI-APIs** direkt in Google Chrome:
+   - Erfasst DOM-Events (`click`, `change`, `submit` mit Passwort-Maskierung `***MASKED***`), rate-limit-geschützte JPEG-Screenshots und `audio/webm`-Sprachaufnahmen (via Offscreen Document).
+   - **Sofort-Export im Popup**: Nach **Aufnahme stoppen** lassen sich direkt Playwright (TypeScript / Python) oder Selenium (Python) herunterladen bzw. kopieren — ebenso optional die `.webm`-Audiodatei und `session.json`.
+   - **Lokaler Review-Tab (`review.html`)**: Öffnet sich direkt innerhalb der Extension (`chrome-extension://.../review.html`), spielt die WebM-Aufnahme synchron zur Event- und Screenshot-Timeline ab, erlaubt die Pflege manueller Transkripte & Assertions und erzeugt den Testcode live im Browser.
 
-## Chrome Extension im Entwicklermodus laden
+2. **Optionales Node.js Express Backend & Web-Studio** (`server.ts` + React-App):
+   Kann optional auf Port `3000` gestartet werden, um die Extension bequem als `.zip` herunterzuladen oder `session.json`-Dateien zentral im Team abzulegen.
 
-1. Lade im Test-Studio oben über **Extension** das Paket `voicetest-recorder-extension.zip` herunter und entpacke es (oder nutze direkt den Ordner `voice-test-recorder/extension/`).
-2. Öffne in Google Chrome `chrome://extensions/`.
-3. Aktiviere oben rechts den **Entwicklermodus** (*Developer mode*).
-4. Klicke auf **Entpackte Erweiterung laden** (*Load unpacked*) und wähle den entpackten Ordner aus.
-5. Öffne das Extension-Popup, trage als **Test-Studio Server-URL** die URL deines laufenden Servers ein (z. B. `http://localhost:3000` oder deine AI-Studio-/Codespaces-URL) und klicke einmalig auf **Mikrofon-Berechtigung prüfen / freigeben**.
+## Chrome Extension ohne Server laden
 
-## Server starten (Node.js)
+1. Kopiere den Ordner `voice-test-recorder/extension/` (oder lade `voicetest-recorder-extension.zip` über das Web-Studio herunter und entpacke ihn).
+2. Öffne in Google Chrome `chrome://extensions/`, aktiviere oben rechts den **Entwicklermodus** und klicke auf **Entpackte Erweiterung laden**.
+3. Klicke im Extension-Popup einmalig auf **Mikrofon-Berechtigung prüfen / freigeben**.
+4. Starte eine Aufnahme, kommentiere deine Schritte, klicke auf **Aufnahme stoppen** und exportiere den Playwright-Test direkt im Popup oder über **Im lokalen Review-Tab bearbeiten**.
+
+## Optionales Web-Studio lokal starten
 
 ```bash
 npm install
 npm run dev
 ```
-
-Der Server läuft anschließend auf Port `3000`. Hochgeladene Sessions werden unter `./recordings/<sessionId>/` und generierte Tests unter `./generated_tests/` gespeichert.

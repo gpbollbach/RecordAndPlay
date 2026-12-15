@@ -169,7 +169,6 @@
         },
       },
       () => {
-        // Ignore transient channel closure during fast navigation
         void chrome.runtime.lastError;
       }
     );
@@ -182,7 +181,6 @@
       const target = resolveSemanticTarget(event.target);
       if (!target) return;
 
-      // Avoid recording redundant focus clicks on text-entry controls; their change event carries the value
       if (
         (target instanceof HTMLInputElement &&
           !["button", "submit", "reset", "checkbox", "radio"].includes((target.type || "").toLowerCase())) ||
@@ -224,4 +222,306 @@
     },
     true
   );
+
+  // ---------------- Live In-Browser Replay Runner ----------------
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function isElementVisible(el) {
+    if (!(el instanceof Element)) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+      return false;
+    }
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 || rect.height > 0 || el.getClientRects().length > 0;
+  }
+
+  function isLikelyDynamicId(id) {
+    return /\d{4,}|^[0-9a-f]{8}-[0-9a-f]{4}/i.test(id || "");
+  }
+
+  function normalizeText(str) {
+    return String(str || "").replace(/\s+/g, " ").trim();
+  }
+
+  function findElementByMeta(meta = {}) {
+    // 1. data-testid variants
+    if (meta.dataTestId) {
+      const escaped = CSS.escape(meta.dataTestId);
+      const found =
+        document.querySelector(`[data-testid="${escaped}"]`) ||
+        document.querySelector(`[data-test-id="${escaped}"]`) ||
+        document.querySelector(`[data-test="${escaped}"]`);
+      if (found && isElementVisible(found)) {
+        return { element: found, usedLocator: `[data-testid="${meta.dataTestId}"]` };
+      }
+    }
+
+    // 2. aria-label
+    if (meta.ariaLabel) {
+      const escaped = CSS.escape(meta.ariaLabel);
+      const found = document.querySelector(`[aria-label="${escaped}"]`);
+      if (found && isElementVisible(found)) {
+        return { element: found, usedLocator: `[aria-label="${meta.ariaLabel}"]` };
+      }
+    }
+
+    // 3. Role + innerText for buttons and links
+    const targetText = normalizeText(meta.innerText);
+    if (
+      targetText &&
+      (meta.tagName === "button" || meta.role === "button" || meta.tagName === "a")
+    ) {
+      const selector =
+        meta.tagName === "a" ? "a" : 'button, [role="button"], input[type="submit"], input[type="button"]';
+      const candidates = Array.from(document.querySelectorAll(selector)).filter(isElementVisible);
+      const exact = candidates.find((el) => {
+        const txt = normalizeText(el.value || el.innerText || el.textContent);
+        return txt === targetText;
+      });
+      if (exact) {
+        return { element: exact, usedLocator: `${meta.tagName || "role"}:"${targetText}"` };
+      }
+      const partial = candidates.find((el) => {
+        const txt = normalizeText(el.value || el.innerText || el.textContent).toLowerCase();
+        return txt.includes(targetText.toLowerCase());
+      });
+      if (partial) {
+        return { element: partial, usedLocator: `${meta.tagName || "role"}~"${targetText}"` };
+      }
+    }
+
+    // 4. placeholder
+    if (meta.placeholder) {
+      const found = document.querySelector(`[placeholder="${CSS.escape(meta.placeholder)}"]`);
+      if (found && isElementVisible(found)) {
+        return { element: found, usedLocator: `[placeholder="${meta.placeholder}"]` };
+      }
+    }
+
+    // 5. stable id
+    if (meta.id && !isLikelyDynamicId(meta.id)) {
+      const found = document.getElementById(meta.id);
+      if (found && isElementVisible(found)) {
+        return { element: found, usedLocator: `#${meta.id}` };
+      }
+    }
+
+    // 6. name attribute
+    if (meta.name) {
+      const tag = meta.tagName || "*";
+      const found = document.querySelector(`${tag}[name="${CSS.escape(meta.name)}"]`);
+      if (found && isElementVisible(found)) {
+        return { element: found, usedLocator: `${tag}[name="${meta.name}"]` };
+      }
+    }
+
+    // 7. text fallback
+    if (targetText && targetText.length <= 60) {
+      const all = Array.from(
+        document.querySelectorAll("button, a, label, span, div, li, p, h1, h2, h3")
+      ).filter(isElementVisible);
+      const match = all.find((el) => normalizeText(el.innerText) === targetText);
+      if (match) {
+        return { element: match, usedLocator: `text="${targetText}"` };
+      }
+    }
+
+    // 8. cssSelector fallback
+    if (meta.cssSelector) {
+      try {
+        const found = document.querySelector(meta.cssSelector);
+        if (found && isElementVisible(found)) {
+          return { element: found, usedLocator: meta.cssSelector };
+        }
+      } catch {
+        // Invalid selector fallback ignored
+      }
+    }
+
+    return null;
+  }
+
+  async function waitForElement(meta, timeoutMs = 6000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() <= deadline) {
+      const res = findElementByMeta(meta);
+      if (res) return res;
+      await sleep(120);
+    }
+    return null;
+  }
+
+  function highlightElement(el, color = "#4f46e5", persistUntilBlur = false) {
+    const prevOutline = el.style.outline;
+    const prevOffset = el.style.outlineOffset;
+    el.style.outline = `3px solid ${color}`;
+    el.style.outlineOffset = "2px";
+
+    const cleanup = () => {
+      el.style.outline = prevOutline;
+      el.style.outlineOffset = prevOffset;
+    };
+
+    if (persistUntilBlur) {
+      el.addEventListener("input", cleanup, { once: true });
+      el.addEventListener("blur", cleanup, { once: true });
+      setTimeout(cleanup, 30000);
+    } else {
+      setTimeout(cleanup, 750);
+    }
+  }
+
+  function setNativeValue(el, value) {
+    const proto =
+      el instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+    const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
+    if (descriptor && typeof descriptor.set === "function") {
+      descriptor.set.call(el, value);
+    } else {
+      el.value = value;
+    }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  async function waitForVisibleText(expectedText, timeoutMs = 6000) {
+    const needle = normalizeText(expectedText);
+    if (!needle) return true;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() <= deadline) {
+      const bodyText = normalizeText(document.body?.innerText || "");
+      if (bodyText.toLowerCase().includes(needle.toLowerCase())) {
+        return true;
+      }
+      await sleep(150);
+    }
+    return false;
+  }
+
+  async function executeReplayStep(stepPayload) {
+    const {
+      event,
+      effectiveValue,
+      pauseOnly,
+      assertions = [],
+      timeoutMs = 6000,
+    } = stepPayload;
+
+    const match = await waitForElement(event.elementMeta || {}, timeoutMs);
+    if (!match) {
+      return {
+        ok: false,
+        error: `Element nicht gefunden nach ${timeoutMs} ms (${event.elementMeta?.cssSelector || event.elementMeta?.tagName || "unbekannt"}).`,
+      };
+    }
+
+    const { element, usedLocator } = match;
+    element.scrollIntoView({ behavior: "smooth", block: "center" });
+
+    if (pauseOnly) {
+      highlightElement(element, "#d97706", true);
+      if (typeof element.focus === "function") {
+        element.focus();
+      }
+      return { ok: true, paused: true, usedLocator };
+    }
+
+    highlightElement(element, "#4f46e5", false);
+
+    if (event.eventType === "click") {
+      if (typeof element.focus === "function") element.focus();
+      element.click();
+    } else if (event.eventType === "change" || event.eventType === "input") {
+      const meta = event.elementMeta || {};
+      if (element instanceof HTMLSelectElement) {
+        const rawVal = String(effectiveValue ?? "").split(" (")[0];
+        const optionMatch = Array.from(element.options).find(
+          (opt) => opt.value === rawVal || normalizeText(opt.text) === normalizeText(rawVal)
+        );
+        if (optionMatch) {
+          element.value = optionMatch.value;
+          element.dispatchEvent(new Event("change", { bubbles: true }));
+        } else {
+          return {
+            ok: false,
+            usedLocator,
+            error: `Select-Option '${rawVal}' nicht vorhanden.`,
+          };
+        }
+      } else if (
+        element instanceof HTMLInputElement &&
+        (meta.inputType === "checkbox" || meta.inputType === "radio")
+      ) {
+        const shouldCheck = effectiveValue !== "unchecked";
+        if (element.checked !== shouldCheck) {
+          element.click();
+        }
+      } else if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+        if (typeof element.focus === "function") element.focus();
+        setNativeValue(element, String(effectiveValue ?? ""));
+      }
+    } else if (event.eventType === "submit") {
+      if (element instanceof HTMLFormElement) {
+        if (typeof element.requestSubmit === "function") {
+          element.requestSubmit();
+        } else {
+          element.submit();
+        }
+      }
+    }
+
+    for (const assertionText of assertions) {
+      const found = await waitForVisibleText(assertionText, timeoutMs);
+      if (!found) {
+        return {
+          ok: false,
+          usedLocator,
+          error: `Assertion fehlgeschlagen: Text "${assertionText}" wurde innerhalb von ${timeoutMs} ms nicht sichtbar.`,
+        };
+      }
+    }
+
+    return { ok: true, paused: false, usedLocator };
+  }
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "REPLAY_PING") {
+      sendResponse({ ok: true, url: window.location.href });
+      return false;
+    }
+
+    if (message?.type === "REPLAY_VERIFY_ASSERTIONS") {
+      const { assertions = [], timeoutMs = 6000 } = message.payload || {};
+      (async () => {
+        for (const text of assertions) {
+          const found = await waitForVisibleText(text, timeoutMs);
+          if (!found) {
+            return {
+              ok: false,
+              error: `Assertion fehlgeschlagen: Text "${text}" nicht sichtbar.`,
+            };
+          }
+        }
+        return { ok: true };
+      })()
+        .then((res) => sendResponse(res))
+        .catch((err) => sendResponse({ ok: false, error: err.message }));
+      return true;
+    }
+
+    if (message?.type === "REPLAY_EXECUTE_STEP") {
+      executeReplayStep(message.payload)
+        .then((res) => sendResponse(res))
+        .catch((err) => sendResponse({ ok: false, error: err?.message || "Replay-Schrittfehler." }));
+      return true;
+    }
+
+    return false;
+  });
 })();

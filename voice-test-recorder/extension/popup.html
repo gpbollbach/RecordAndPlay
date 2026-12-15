@@ -14,7 +14,7 @@
       }
       body {
         margin: 0;
-        width: 360px;
+        width: 372px;
         background: #f8fafc;
         color: #0f172a;
         padding: 16px;
@@ -77,16 +77,20 @@
         color: #334155;
         margin-bottom: 6px;
       }
+      select,
       input[type="url"] {
         width: 100%;
         padding: 8px 10px;
         border: 1px solid #cbd5e1;
         border-radius: 7px;
         font-size: 12px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         color: #0f172a;
         background: #ffffff;
       }
+      input[type="url"] {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      select:focus,
       input[type="url"]:focus {
         outline: 2px solid #4f46e5;
         outline-offset: 1px;
@@ -96,19 +100,24 @@
         margin-top: 6px;
         font-size: 11px;
         color: #64748b;
-        line-height: 1.4;
+        line-height: 1.45;
       }
       .btn-stack {
         display: flex;
         flex-direction: column;
         gap: 8px;
       }
+      .btn-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
       button {
         width: 100%;
-        padding: 9px 14px;
+        padding: 9px 12px;
         border-radius: 8px;
         border: 1px solid transparent;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 600;
         cursor: pointer;
         transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
@@ -121,6 +130,7 @@
       .btn-primary {
         background: #4f46e5;
         color: #ffffff;
+        font-size: 13px;
       }
       .btn-primary:hover:not(:disabled) {
         background: #4338ca;
@@ -128,6 +138,7 @@
       .btn-danger {
         background: #dc2626;
         color: #ffffff;
+        font-size: 13px;
       }
       .btn-danger:hover:not(:disabled) {
         background: #b91c1c;
@@ -144,12 +155,31 @@
         background: transparent;
         color: #475569;
         border-color: #e2e8f0;
-        font-size: 12px;
         padding: 7px 12px;
       }
       .btn-ghost:hover:not(:disabled) {
         background: #f1f5f9;
         color: #0f172a;
+      }
+      details.optional-server {
+        margin-top: 10px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 10px 12px;
+      }
+      details.optional-server summary {
+        font-size: 12px;
+        font-weight: 600;
+        color: #475569;
+        cursor: pointer;
+        user-select: none;
+      }
+      .optional-body {
+        margin-top: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
       }
       .message-box {
         margin-top: 10px;
@@ -196,20 +226,7 @@
       </div>
     </section>
 
-    <section class="panel">
-      <label for="backendUrl">Test-Studio Server-URL</label>
-      <input
-        id="backendUrl"
-        type="url"
-        placeholder="http://localhost:3000"
-        spellcheck="false"
-      />
-      <div class="hint">
-        Keine KI-APIs im Browser. Audio, DOM-Events und Screenshots werden nur gesammelt und exportiert.
-      </div>
-    </section>
-
-    <div class="btn-stack">
+    <section id="idleControls" class="btn-stack">
       <button id="micPermissionBtn" class="btn-ghost" type="button">
         Mikrofon-Berechtigung prüfen / freigeben
       </button>
@@ -218,25 +235,82 @@
         Aufnahme starten
       </button>
 
-      <button id="stopAndSendBtn" class="btn-danger" type="button" hidden>
-        Stop &amp; an Test-Studio senden
+      <button id="openReviewEmptyBtn" class="btn-secondary" type="button">
+        Lokalen Review-Tab öffnen
       </button>
+    </section>
 
-      <button id="resendBtn" class="btn-primary" type="button" hidden>
-        Letzte Session an Test-Studio senden
+    <section id="recordingControls" class="btn-stack" hidden>
+      <div class="panel">
+        <div class="hint" style="margin-top: 0;">
+          Aufnahme läuft lokal im Browser (DOM-Events, JPEG-Screenshots &amp; WebM-Audio). Passwörter werden als <code style="font-family: monospace;">***MASKED***</code> maskiert.
+        </div>
+      </div>
+      <button id="stopBtn" class="btn-danger" type="button">
+        Aufnahme stoppen
       </button>
+    </section>
 
-      <button id="downloadBtn" class="btn-secondary" type="button" hidden>
-        session.json lokal herunterladen
-      </button>
+    <section id="exportControls" hidden>
+      <div class="panel">
+        <label for="frameworkSelect">Ziel-Framework (ohne Server erzeugt)</label>
+        <select id="frameworkSelect">
+          <option value="playwright-ts">Playwright (TypeScript)</option>
+          <option value="playwright-py">Playwright (Python)</option>
+          <option value="selenium-py">Selenium (Python)</option>
+        </select>
+        <div class="hint">
+          Der Testcode wird direkt in der Extension generiert — kein Server erforderlich.
+        </div>
+      </div>
 
-      <button id="resetBtn" class="btn-ghost" type="button" hidden>
-        Session verwerfen &amp; neu starten
-      </button>
-    </div>
+      <div class="btn-stack">
+        <button id="openReviewBtn" class="btn-primary" type="button">
+          Im lokalen Review-Tab bearbeiten
+        </button>
+
+        <div class="btn-row">
+          <button id="downloadCodeBtn" class="btn-secondary" type="button">
+            Testcode laden
+          </button>
+          <button id="copyCodeBtn" class="btn-secondary" type="button">
+            Code kopieren
+          </button>
+        </div>
+
+        <div class="btn-row">
+          <button id="downloadAudioBtn" class="btn-secondary" type="button">
+            Audio (.webm)
+          </button>
+          <button id="downloadJsonBtn" class="btn-secondary" type="button">
+            session.json
+          </button>
+        </div>
+
+        <button id="resetBtn" class="btn-ghost" type="button">
+          Neue Aufnahme starten
+        </button>
+      </div>
+
+      <details class="optional-server">
+        <summary>Optional: An Test-Studio-Server senden</summary>
+        <div class="optional-body">
+          <label for="backendUrl" style="margin-bottom: 0;">Server-URL</label>
+          <input
+            id="backendUrl"
+            type="url"
+            placeholder="http://localhost:3000"
+            spellcheck="false"
+          />
+          <button id="uploadServerBtn" class="btn-secondary" type="button">
+            Session an Server übertragen
+          </button>
+        </div>
+      </details>
+    </section>
 
     <div id="feedbackBox" class="message-box" role="status" aria-live="polite"></div>
 
-    <script src="popup.js"></script>
+    <script type="module" src="popup.js"></script>
   </body>
 </html>

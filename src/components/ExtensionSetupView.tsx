@@ -25,7 +25,7 @@ export const ExtensionSetupView: React.FC = () => {
               Chrome Extension (Manifest V3) herunterladen &amp; einrichten
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Die Erweiterung läuft vollständig lokal im Ziel-Browser ohne KI-Modelle oder API-Keys. Sie erfasst ausschließlich DOM-Interaktionen (Passwörter als <code className="font-mono">***MASKED***</code>), JPEG-Screenshots und Mikrofon-Audio im Format <code className="font-mono">audio/webm</code>.
+              Die Erweiterung arbeitet vollständig <strong>ohne Server und ohne KI-APIs</strong> direkt in Chrome: Sie erfasst DOM-Interaktionen (Passwörter als <code className="font-mono">***MASKED***</code>), JPEG-Screenshots sowie <code className="font-mono">audio/webm</code>-Aufnahmen und erzeugt den Playwright- oder Selenium-Testcode direkt lokal im Popup oder im integrierten Review-Tab.
             </p>
           </div>
 
@@ -42,10 +42,10 @@ export const ExtensionSetupView: React.FC = () => {
         <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-xs font-semibold text-slate-700">
-              Test-Studio Server-URL für das Extension-Popup
+              Optional: Test-Studio Server-URL für Team-Upload
             </div>
             <div className="text-xs text-slate-500 mt-0.5">
-              Trage diese Adresse im Feld „Test-Studio Server-URL“ der Extension ein (oder lade alternativ <code className="font-mono">session.json</code> manuell herunter).
+              Für den reinen Einzel-Export nicht nötig. Falls du Sessions zentral archivieren möchtest, trage diese Adresse im aufklappbaren Server-Bereich der Extension ein.
             </div>
           </div>
 
@@ -110,9 +110,9 @@ export const ExtensionSetupView: React.FC = () => {
           <li className="flex gap-3">
             <span className="font-mono font-semibold text-indigo-700 tabular-nums shrink-0">04.</span>
             <div>
-              <div className="font-semibold text-slate-900">Walkthrough aufnehmen &amp; übertragen</div>
+              <div className="font-semibold text-slate-900">Aufnehmen &amp; Playwright-Test direkt ohne Server erzeugen</div>
               <p className="text-slate-600 mt-0.5">
-                Klicke auf <strong>Aufnahme starten</strong>, führe deine Schritte durch, kommentiere die erwarteten Ergebnisse laut und beende mit <strong>Stop &amp; an Test-Studio senden</strong> oder speichere <code className="font-mono">session.json</code> lokal als Fallback.
+                Klicke auf <strong>Aufnahme starten</strong>, führe deine Schritte durch und stoppe mit <strong>Aufnahme stoppen</strong>. Danach kannst du den fertigen Playwright-/Selenium-Code sowie optional <code className="font-mono">.webm</code>-Audio und <code className="font-mono">session.json</code> direkt im Popup laden oder über <strong>Im lokalen Review-Tab bearbeiten</strong> Transkript &amp; Assertions ergänzen.
               </p>
             </div>
           </li>
