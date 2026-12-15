@@ -457,6 +457,21 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         text-align: center;
         position: relative;
       }
+      .screenshot-switch-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 12px;
+        background: #ffffff;
+        border-bottom: 1px solid var(--border);
+        flex-wrap: wrap;
+      }
+      .screenshot-mode-label {
+        font-size: 11px;
+        font-weight: 600;
+        color: #475569;
+      }
       .screenshot-frame img {
         max-width: 100%;
         max-height: 360px;
@@ -635,6 +650,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         var activePlaybackEventId = null;
         var currentFilter = "all";
         var currentArtifact = "code";
+        var shotModeByEventId = {};
 
         var sessionMetaLine = document.getElementById("sessionMetaLine");
         var topBugReportBtn = document.getElementById("topBugReportBtn");
@@ -746,6 +762,9 @@ export function generateStandaloneReviewHtml(session, options = {}) {
               var meta = evt.elementMeta || {};
               var label = meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
               var flags = [];
+              if (isSafeDataImage(evt.postScreenshotDataUrl)) {
+                flags.push(evt.eventType === "submit" ? "Post-Submit" : "Vor/Nach");
+              }
               if (evt.value === "***MASKED***") flags.push("Maskiert");
               if (evt.expectedAssertion && String(evt.expectedAssertion).trim()) flags.push("Assertion");
               if (evt.pauseBeforeInput) flags.push("Pause");
@@ -807,16 +826,53 @@ export function generateStandaloneReviewHtml(session, options = {}) {
           var label = meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
           stepCaption.textContent = "Schritt " + (idx + 1) + "/" + events.length + " · " + fmtMs(evt.timestampMs) + " · " + String(evt.eventType || "").toUpperCase();
 
-          if (isSafeDataImage(evt.screenshotDataUrl)) {
-            screenshotContainer.innerHTML = '<img id="activeScreenshotImg" src="' + esc(evt.screenshotDataUrl) + '" alt="Screenshot Schritt ' + (idx + 1) + '" />';
+          function resolveActiveShot(targetEvt) {
+            var hasPre = isSafeDataImage(targetEvt.screenshotDataUrl);
+            var hasPost = isSafeDataImage(targetEvt.postScreenshotDataUrl);
+            var defMode = hasPost && (targetEvt.eventType === "submit" || !hasPre) ? "post" : "pre";
+            var saved = shotModeByEventId[targetEvt.eventId];
+            var mode =
+              saved && ((saved === "post" && hasPost) || (saved === "pre" && hasPre))
+                ? saved
+                : defMode;
+            return {
+              hasPre: hasPre,
+              hasPost: hasPost,
+              mode: mode,
+              src: mode === "post" ? targetEvt.postScreenshotDataUrl : targetEvt.screenshotDataUrl,
+              preLabel: targetEvt.eventType === "submit" ? "Vor Submit" : "Vor Klick",
+              postLabel: targetEvt.eventType === "submit" ? "Nach Submit (Ergebnis)" : "Nach Klick (Ergebnis)",
+            };
+          }
+
+          var shot = resolveActiveShot(evt);
+          if (shot.hasPre || shot.hasPost) {
+            var modeLabel = shot.mode === "post" ? shot.postLabel : shot.preLabel;
+            var switchHtml = "";
+            if (shot.hasPre && shot.hasPost) {
+              switchHtml =
+                '<div class="screenshot-switch-bar">' +
+                  '<span class="screenshot-mode-label">' + esc(modeLabel) + '</span>' +
+                  '<div class="segmented" role="group" aria-label="Screenshot-Zeitpunkt">' +
+                    '<button type="button" data-shot-mode="pre" class="' + (shot.mode === "pre" ? "active" : "") + '">' + esc(shot.preLabel) + '</button>' +
+                    '<button type="button" data-shot-mode="post" class="' + (shot.mode === "post" ? "active" : "") + '">' + esc(shot.postLabel) + '</button>' +
+                  '</div>' +
+                '</div>';
+            } else if (shot.hasPost) {
+              switchHtml =
+                '<div class="screenshot-switch-bar">' +
+                  '<span class="screenshot-mode-label">' + esc(shot.postLabel) + '</span>' +
+                '</div>';
+            }
+            screenshotContainer.innerHTML = switchHtml + '<img id="activeScreenshotImg" src="' + esc(shot.src) + '" alt="Screenshot Schritt ' + (idx + 1) + '" />';
             zoomScreenshotBtn.hidden = false;
             var imgEl = document.getElementById("activeScreenshotImg");
             if (imgEl) {
               imgEl.addEventListener("click", openLightbox);
             }
             if (!lightbox.hidden) {
-              lightboxImg.src = evt.screenshotDataUrl;
-              lightboxCaption.textContent = stepCaption.textContent + " — " + label;
+              lightboxImg.src = shot.src;
+              lightboxCaption.textContent = stepCaption.textContent + " (" + modeLabel + ") — " + label;
             }
           } else {
             screenshotContainer.innerHTML = '<div class="screenshot-empty">Kein Screenshot für diesen Schritt gespeichert.</div>';
@@ -854,11 +910,25 @@ export function generateStandaloneReviewHtml(session, options = {}) {
 
         function openLightbox() {
           var evt = events.find(function (e) { return e.eventId === selectedEventId; });
-          if (!evt || !isSafeDataImage(evt.screenshotDataUrl)) return;
+          if (!evt) return;
+          var hasPre = isSafeDataImage(evt.screenshotDataUrl);
+          var hasPost = isSafeDataImage(evt.postScreenshotDataUrl);
+          if (!hasPre && !hasPost) return;
+          var defMode = hasPost && (evt.eventType === "submit" || !hasPre) ? "post" : "pre";
+          var saved = shotModeByEventId[evt.eventId];
+          var mode =
+            saved && ((saved === "post" && hasPost) || (saved === "pre" && hasPre))
+              ? saved
+              : defMode;
+          var src = mode === "post" ? evt.postScreenshotDataUrl : evt.screenshotDataUrl;
+          var modeLabel =
+            mode === "post"
+              ? (evt.eventType === "submit" ? "Nach Submit (Ergebnis)" : "Nach Klick (Ergebnis)")
+              : (evt.eventType === "submit" ? "Vor Submit" : "Vor Klick");
           var meta = evt.elementMeta || {};
           var label = meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
-          lightboxImg.src = evt.screenshotDataUrl;
-          lightboxCaption.textContent = stepCaption.textContent + " — " + label;
+          lightboxImg.src = src;
+          lightboxCaption.textContent = stepCaption.textContent + " (" + modeLabel + ") — " + label;
           lightbox.hidden = false;
         }
 
@@ -915,6 +985,16 @@ export function generateStandaloneReviewHtml(session, options = {}) {
           }
           replayBannerMeta.textContent = (replayState.totalSteps || events.length) + " Schritte";
         }
+
+        screenshotContainer.addEventListener("click", function (event) {
+          var btn = event.target.closest("[data-shot-mode]");
+          if (!btn || !selectedEventId) return;
+          var mode = btn.getAttribute("data-shot-mode");
+          if (mode === "pre" || mode === "post") {
+            shotModeByEventId[selectedEventId] = mode;
+            renderInspector();
+          }
+        });
 
         timelineList.addEventListener("click", function (event) {
           var btn = event.target.closest("[data-event-id]");

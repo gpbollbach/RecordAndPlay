@@ -1,6 +1,7 @@
 const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
 const DEFAULT_BACKEND_URL = "http://localhost:3000";
 const MIN_CAPTURE_INTERVAL_MS = 520;
+const POST_CAPTURE_DELAY_MS = 600;
 
 let inMemoryLastBundle = null;
 let lastCaptureEpochMs = 0;
@@ -8,6 +9,7 @@ let captureQueuePromise = Promise.resolve();
 let stateWriteChain = Promise.resolve();
 let isRecordingFast = null;
 let preCaptureSlot = null;
+let pendingPostCapture = null;
 const pendingScreenshotAttachments = new Set();
 
 function getDefaultState() {
@@ -198,6 +200,77 @@ function resolveScreenshotPromiseForEvent(eventType, tabId, windowId) {
   return captureVisibleTabRateLimited(windowId);
 }
 
+function cancelPendingPostCapture() {
+  if (!pendingPostCapture) return;
+  clearTimeout(pendingPostCapture.timerId);
+  pendingPostCapture = null;
+}
+
+function isButtonOrSubmitMeta(meta = {}) {
+  const tag = String(meta.tagName || "").toLowerCase();
+  const role = String(meta.role || "").toLowerCase();
+  const inputType = String(meta.inputType || "").toLowerCase();
+  return (
+    tag === "button" ||
+    role === "button" ||
+    (tag === "input" && (inputType === "submit" || inputType === "button" || inputType === "reset"))
+  );
+}
+
+function attachEventScreenshotField(eventId, fieldName, dataUrl) {
+  if (!dataUrl) return Promise.resolve();
+  return mutateState((state) => {
+    if (state.status !== "recording") return state;
+    const idx = state.events.findIndex((evt) => evt.eventId === eventId);
+    if (idx >= 0) {
+      state.events[idx] = {
+        ...state.events[idx],
+        [fieldName]: dataUrl,
+      };
+    }
+    return state;
+  });
+}
+
+function schedulePostActionCapture(eventId, tabId, windowId) {
+  cancelPendingPostCapture();
+
+  const executeCapture = () => {
+    if (pendingPostCapture?.eventId === eventId) {
+      pendingPostCapture = null;
+    }
+    const attachPromise = (async () => {
+      const dataUrl = await captureVisibleTabRateLimited(windowId);
+      if (!dataUrl) return;
+      await attachEventScreenshotField(eventId, "postScreenshotDataUrl", dataUrl);
+    })()
+      .catch(() => {})
+      .finally(() => {
+        pendingScreenshotAttachments.delete(attachPromise);
+      });
+    pendingScreenshotAttachments.add(attachPromise);
+    return attachPromise;
+  };
+
+  const timerId = setTimeout(() => {
+    if (isRecordingFast === false) {
+      if (pendingPostCapture?.eventId === eventId) {
+        pendingPostCapture = null;
+      }
+      return;
+    }
+    void executeCapture();
+  }, POST_CAPTURE_DELAY_MS);
+
+  pendingPostCapture = {
+    timerId,
+    eventId,
+    tabId,
+    windowId,
+    flushNow: executeCapture,
+  };
+}
+
 function sanitizeStateForUi(state) {
   return {
     ...state,
@@ -234,6 +307,7 @@ async function handleStartRecording(options = {}) {
 
   inMemoryLastBundle = null;
   preCaptureSlot = null;
+  cancelPendingPostCapture();
   isRecordingFast = true;
 
   const nextState = await mutateState((state) => ({
@@ -272,8 +346,16 @@ async function handleStopRecording() {
   if (current.status !== "recording") {
     isRecordingFast = false;
     preCaptureSlot = null;
+    cancelPendingPostCapture();
     syncActionBadge(current.status);
     return { ok: false, error: "Aktuell läuft keine Aufnahme." };
+  }
+
+  if (pendingPostCapture) {
+    const pending = pendingPostCapture;
+    clearTimeout(pending.timerId);
+    pendingPostCapture = null;
+    pending.flushNow();
   }
 
   isRecordingFast = false;
@@ -285,7 +367,7 @@ async function handleStopRecording() {
       captureQueuePromise,
       ...Array.from(pendingScreenshotAttachments),
     ]),
-    sleep(1500),
+    sleep(2200),
   ]);
 
   let audioResult = { mimeType: "audio/webm", audioBase64: "", sizeBytes: 0 };
@@ -328,7 +410,9 @@ async function handleStopRecording() {
       startUrl: bundle.startUrl,
       durationMs: bundle.durationMs,
       hasAudio: Boolean(bundle.audioBase64 && bundle.audioBase64.length > 0),
-      events: bundle.events.map(({ screenshotDataUrl: _omit, ...rest }) => rest),
+      events: bundle.events.map(
+        ({ screenshotDataUrl: _omit, postScreenshotDataUrl: _omitPost, ...rest }) => rest
+      ),
     },
     hasBufferedBundle: true,
   }));
@@ -919,7 +1003,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         startUrl: incoming.startUrl,
         durationMs: incoming.durationMs || 0,
         hasAudio: Boolean(incoming.audioBase64 && incoming.audioBase64.length > 0),
-        events: incoming.events.map(({ screenshotDataUrl: _omit, ...rest }) => rest),
+        events: incoming.events.map(
+          ({ screenshotDataUrl: _omit, postScreenshotDataUrl: _omitPost, ...rest }) => rest
+        ),
       },
       hasBufferedBundle: true,
     }))
@@ -997,6 +1083,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     inMemoryLastBundle = null;
     isRecordingFast = false;
     preCaptureSlot = null;
+    cancelPendingPostCapture();
     replayRuntime.runToken += 1;
     if (replayRuntime.pauseResolver) {
       replayRuntime.pauseResolver("abort");
@@ -1035,6 +1122,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: false });
       return false;
     }
+
+    cancelPendingPostCapture();
 
     const now = Date.now();
     if (
@@ -1086,6 +1175,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         value: payload.value ?? null,
         elementMeta: payload.elementMeta,
         screenshotDataUrl: null,
+        postScreenshotDataUrl: null,
       };
       return {
         ...state,
@@ -1097,22 +1187,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const attachPromise = (async () => {
         const [savedState, dataUrl] = await Promise.all([mutatePromise, screenshotPromise]);
         if (savedState.status !== "recording" || !dataUrl) return;
-        await mutateState((state) => {
-          const idx = state.events.findIndex((evt) => evt.eventId === payload.eventId);
-          if (idx >= 0) {
-            state.events[idx] = {
-              ...state.events[idx],
-              screenshotDataUrl: dataUrl,
-            };
-          }
-          return state;
-        });
+        await attachEventScreenshotField(payload.eventId, "screenshotDataUrl", dataUrl);
       })()
         .catch(() => {})
         .finally(() => {
           pendingScreenshotAttachments.delete(attachPromise);
         });
       pendingScreenshotAttachments.add(attachPromise);
+    }
+
+    if (isRecordingFast !== false && tabId != null) {
+      if (payload.eventType === "submit") {
+        // Always capture post-submit state (~600ms after submit) to show validation errors or result
+        schedulePostActionCapture(payload.eventId, tabId, windowId);
+      } else if (payload.eventType === "click" && isButtonOrSubmitMeta(payload.elementMeta)) {
+        // Fallback for SPA / HTML5-blocked submits where no native 'submit' event fires
+        schedulePostActionCapture(payload.eventId, tabId, windowId);
+      }
     }
 
     mutatePromise

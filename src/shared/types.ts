@@ -22,6 +22,7 @@ export interface RecordedEvent {
   value: string | null;
   elementMeta: ElementMeta;
   screenshotDataUrl?: string | null;
+  postScreenshotDataUrl?: string | null;
   spokenNote?: string;
   expectedAssertion?: string;
 }

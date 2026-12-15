@@ -69,6 +69,7 @@ let activePlaybackEventId = null;
 let currentFilter = "all";
 let audioObjectUrl = null;
 let currentAudioMs = 0;
+let shotModeByEventId = {};
 
 function sendBackgroundMessage(message) {
   return new Promise((resolve, reject) => {
@@ -223,8 +224,42 @@ function renderInspector() {
     return;
   }
 
-  if (evt.screenshotDataUrl) {
-    screenshotContainer.innerHTML = `<img src="${escapeHtml(evt.screenshotDataUrl)}" alt="Screenshot bei ${escapeHtml(formatMs(evt.timestampMs))}" />`;
+  const hasPre = Boolean(evt.screenshotDataUrl);
+  const hasPost = Boolean(evt.postScreenshotDataUrl);
+  const defaultMode =
+    hasPost && (evt.eventType === "submit" || !hasPre) ? "post" : "pre";
+  const activeMode =
+    shotModeByEventId[evt.eventId] &&
+    ((shotModeByEventId[evt.eventId] === "post" && hasPost) ||
+      (shotModeByEventId[evt.eventId] === "pre" && hasPre))
+      ? shotModeByEventId[evt.eventId]
+      : defaultMode;
+  const activeSrc = activeMode === "post" ? evt.postScreenshotDataUrl : evt.screenshotDataUrl;
+  const preLabel = evt.eventType === "submit" ? "Vor Submit" : "Vor Klick";
+  const postLabel = evt.eventType === "submit" ? "Nach Submit (Ergebnis)" : "Nach Klick (Ergebnis)";
+
+  if (hasPre || hasPost) {
+    const switchBarHtml =
+      hasPre && hasPost
+        ? `
+          <div class="screenshot-switch-bar">
+            <span class="screenshot-mode-label">${
+              activeMode === "post" ? escapeHtml(postLabel) : escapeHtml(preLabel)
+            }</span>
+            <div class="segmented" role="group" aria-label="Screenshot-Zeitpunkt">
+              <button type="button" data-shot-mode="pre" class="${activeMode === "pre" ? "active" : ""}">${escapeHtml(preLabel)}</button>
+              <button type="button" data-shot-mode="post" class="${activeMode === "post" ? "active" : ""}">${escapeHtml(postLabel)}</button>
+            </div>
+          </div>
+        `
+        : hasPost
+        ? `
+          <div class="screenshot-switch-bar">
+            <span class="screenshot-mode-label">${escapeHtml(postLabel)}</span>
+          </div>
+        `
+        : "";
+    screenshotContainer.innerHTML = `${switchBarHtml}<img src="${escapeHtml(activeSrc)}" alt="Screenshot bei ${escapeHtml(formatMs(evt.timestampMs))}" />`;
   } else {
     screenshotContainer.innerHTML = `<div class="screenshot-empty">Kein Screenshot für diesen Schritt gespeichert.</div>`;
   }
@@ -350,6 +385,9 @@ function renderTimeline() {
         .join(" ");
 
       const flags = [];
+      if (evt.postScreenshotDataUrl) {
+        flags.push(evt.eventType === "submit" ? "Post-Submit" : "Vor/Nach");
+      }
       if (evt.value === "***MASKED***") flags.push("Maskiert");
       if (hasAssertion) flags.push("Assertion");
       if (evt.pauseBeforeInput) flags.push("Pause");
@@ -526,6 +564,16 @@ chrome.runtime.onMessage.addListener((message) => {
     }
     renderReplayControls();
     renderTimeline();
+  }
+});
+
+screenshotContainer.addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-shot-mode]");
+  if (!btn || !selectedEventId) return;
+  const mode = btn.getAttribute("data-shot-mode");
+  if (mode === "pre" || mode === "post") {
+    shotModeByEventId[selectedEventId] = mode;
+    renderInspector();
   }
 });
 

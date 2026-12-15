@@ -34,6 +34,7 @@ export const InspectorAndTranscript: React.FC<InspectorAndTranscriptProps> = ({
   transcriptSavedBanner,
 }) => {
   const [activeTab, setActiveTab] = useState<"inspector" | "transcript">("inspector");
+  const [shotModeByEventId, setShotModeByEventId] = useState<Record<string, "pre" | "post">>({});
 
   const segments = session.transcriptSegments || [];
 
@@ -108,19 +109,90 @@ export const InspectorAndTranscript: React.FC<InspectorAndTranscriptProps> = ({
           ) : (
             <>
               <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-100">
-                {selectedEvent.screenshotDataUrl ? (
-                  <img
-                    src={selectedEvent.screenshotDataUrl}
-                    alt={`Screenshot bei ${formatMs(selectedEvent.timestampMs)}`}
-                    referrerPolicy="no-referrer"
-                    className="w-full max-h-[280px] object-contain bg-slate-950/5"
-                  />
-                ) : (
-                  <div className="h-44 flex flex-col items-center justify-center text-xs text-slate-500 px-4 text-center">
-                    <ImageIcon className="w-6 h-6 text-slate-400 mb-2" aria-hidden="true" />
-                    <span>Kein Screenshot für diesen Schritt gespeichert (Rate-Limit oder geschützte Seite).</span>
-                  </div>
-                )}
+                {(() => {
+                  const hasPre = Boolean(selectedEvent.screenshotDataUrl);
+                  const hasPost = Boolean(selectedEvent.postScreenshotDataUrl);
+                  const defaultMode: "pre" | "post" =
+                    hasPost && (selectedEvent.eventType === "submit" || !hasPre) ? "post" : "pre";
+                  const saved = shotModeByEventId[selectedEvent.eventId];
+                  const activeMode: "pre" | "post" =
+                    saved && ((saved === "post" && hasPost) || (saved === "pre" && hasPre))
+                      ? saved
+                      : defaultMode;
+                  const activeSrc =
+                    activeMode === "post"
+                      ? selectedEvent.postScreenshotDataUrl
+                      : selectedEvent.screenshotDataUrl;
+                  const preLabel =
+                    selectedEvent.eventType === "submit" ? "Vor Submit" : "Vor Klick";
+                  const postLabel =
+                    selectedEvent.eventType === "submit"
+                      ? "Nach Submit (Ergebnis)"
+                      : "Nach Klick (Ergebnis)";
+
+                  if (!hasPre && !hasPost) {
+                    return (
+                      <div className="h-44 flex flex-col items-center justify-center text-xs text-slate-500 px-4 text-center">
+                        <ImageIcon className="w-6 h-6 text-slate-400 mb-2" aria-hidden="true" />
+                        <span>Kein Screenshot für diesen Schritt gespeichert (Rate-Limit oder geschützte Seite).</span>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <>
+                      {hasPost && (
+                        <div className="px-3 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-slate-600">
+                            {activeMode === "post" ? postLabel : preLabel}
+                          </span>
+                          {hasPre && (
+                            <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setShotModeByEventId((prev) => ({
+                                    ...prev,
+                                    [selectedEvent.eventId]: "pre",
+                                  }))
+                                }
+                                className={`px-2 py-1 text-[11px] font-medium rounded whitespace-nowrap transition-colors ${
+                                  activeMode === "pre"
+                                    ? "bg-white text-slate-900 shadow-xs"
+                                    : "text-slate-600 hover:text-slate-900"
+                                }`}
+                              >
+                                {preLabel}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setShotModeByEventId((prev) => ({
+                                    ...prev,
+                                    [selectedEvent.eventId]: "post",
+                                  }))
+                                }
+                                className={`px-2 py-1 text-[11px] font-medium rounded whitespace-nowrap transition-colors ${
+                                  activeMode === "post"
+                                    ? "bg-white text-slate-900 shadow-xs"
+                                    : "text-slate-600 hover:text-slate-900"
+                                }`}
+                              >
+                                {postLabel}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      <img
+                        src={activeSrc || ""}
+                        alt={`Screenshot bei ${formatMs(selectedEvent.timestampMs)}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full max-h-[280px] object-contain bg-slate-950/5"
+                      />
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
