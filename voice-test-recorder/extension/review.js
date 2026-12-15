@@ -2,6 +2,7 @@ import {
   base64ToBlob,
   formatMs,
   generateBugReportMarkdown,
+  generateStandaloneReviewHtml,
   generateTestCode,
 } from "./generator.js";
 
@@ -10,6 +11,7 @@ const openJsonInput = document.getElementById("openJsonInput");
 const emptyOpenJsonBtn = document.getElementById("emptyOpenJsonBtn");
 const topDownloadAudioBtn = document.getElementById("topDownloadAudioBtn");
 const topDownloadJsonBtn = document.getElementById("topDownloadJsonBtn");
+const topDownloadHtmlBtn = document.getElementById("topDownloadHtmlBtn");
 const topDownloadCodeBtn = document.getElementById("topDownloadCodeBtn");
 
 const emptyState = document.getElementById("emptyState");
@@ -400,6 +402,7 @@ function loadBundleIntoUi(bundle) {
     topDownloadAudioBtn.hidden = true;
     topDownloadAudioBtn.disabled = true;
     topDownloadJsonBtn.disabled = true;
+    topDownloadHtmlBtn.disabled = true;
     topDownloadCodeBtn.disabled = true;
     sessionMetaLine.textContent = "Ohne Server · Playwright TypeScript";
     return;
@@ -408,6 +411,7 @@ function loadBundleIntoUi(bundle) {
   emptyState.hidden = true;
   workbenchContainer.hidden = false;
   topDownloadJsonBtn.disabled = false;
+  topDownloadHtmlBtn.disabled = false;
   topDownloadCodeBtn.disabled = false;
 
   selectedEventId = bundle.events[0]?.eventId ?? null;
@@ -677,6 +681,18 @@ topDownloadJsonBtn.addEventListener("click", () => {
     new Blob([JSON.stringify(currentBundle, null, 2)], { type: "application/json" }),
     `session-${currentBundle.sessionId || Date.now()}.json`
   );
+});
+
+topDownloadHtmlBtn.addEventListener("click", () => {
+  if (!currentBundle) return;
+  const html = generateStandaloneReviewHtml(currentBundle, {
+    customTestName: testNameInput.value.trim(),
+    parameterizeUsername: Boolean(parameterizeUsernameCheckbox.checked),
+    replayState: currentReplayState,
+  });
+  const filename = `review-${currentBundle.sessionId || Date.now()}.html`;
+  triggerDownload(new Blob([html], { type: "text/html;charset=utf-8" }), filename);
+  showBanner(`${filename} als eigenständige Entwickler-Ansicht gespeichert.`);
 });
 
 async function handleJsonFileSelection(file) {
