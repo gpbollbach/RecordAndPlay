@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import fs from "fs";
+import http from "http";
 import path from "path";
 import JSZip from "jszip";
 import { createServer as createViteServer } from "vite";
@@ -314,9 +315,16 @@ async function startServer(): Promise<void> {
     res.send(buildIpadRecorderInlineScript());
   });
 
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV !== "production") {
+    const hmrDisabled = process.env.DISABLE_HMR === "true";
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: hmrDisabled ? false : { server: httpServer },
+        ws: { server: httpServer },
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);
@@ -328,7 +336,7 @@ async function startServer(): Promise<void> {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`VoiceTest Studio running on http://0.0.0.0:${PORT}`);
   });
 }
