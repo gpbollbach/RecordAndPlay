@@ -1,3 +1,11 @@
+const extVersionLabel = document.getElementById("extVersionLabel");
+if (extVersionLabel) {
+  const version = chrome.runtime?.getManifest?.()?.version;
+  if (version) {
+    extVersionLabel.textContent = `v${version}`;
+  }
+}
+
 const openButtons = [
   document.getElementById("openReviewWelcomeBtn"),
   document.getElementById("openReviewHeroBtn"),

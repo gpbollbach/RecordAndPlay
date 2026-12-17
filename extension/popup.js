@@ -753,6 +753,14 @@ if (openHelpLink) {
   });
 }
 
+const extVersionLabel = document.getElementById("extVersionLabel");
+if (extVersionLabel) {
+  const version = chrome.runtime?.getManifest?.()?.version;
+  if (version) {
+    extVersionLabel.textContent = `v${version}`;
+  }
+}
+
 void initFirstRunWelcome();
 void loadInitialState();
 void loadWatchState();

@@ -17,6 +17,13 @@ const topSettingsBtn = document.getElementById("topSettingsBtn");
 const topSettingsMenu = document.getElementById("topSettingsMenu");
 const topOpenJsonBtn = document.getElementById("topOpenJsonBtn");
 const topOpenWelcomeBtn = document.getElementById("topOpenWelcomeBtn");
+const extVersionLabel = document.getElementById("extVersionLabel");
+if (extVersionLabel) {
+  const version = chrome.runtime?.getManifest?.()?.version;
+  if (version) {
+    extVersionLabel.textContent = `v${version}`;
+  }
+}
 
 const emptyState = document.getElementById("emptyState");
 const workbenchContainer = document.getElementById("workbenchContainer");
