@@ -38,13 +38,15 @@ Dieses Projekt kombiniert eine **serverlose Chrome Extension (Manifest V3)** zur
 
 ## Architektur & Abläufe (Archify-Diagramme)
 
-Drei eigenständige, interaktive HTML-Diagramme geben einen schnellen Überblick über Aufbau und Abläufe von RecordAndPlay. Die Dateien liegen im Repository und lassen sich lokal direkt im Browser öffnen.
+Drei eigenständige, interaktive HTML-Diagramme geben einen schnellen Überblick über Aufbau und Abläufe von RecordAndPlay. Sie werden über GitHub Pages direkt im Browser angezeigt.
 
 | Diagramm | Inhalt | Link |
 | --- | --- | --- |
-| **Projektarchitektur** | Komponenten und Zusammenspiel von Chrome Extension, Service Worker, Content Script, Speicherung und optionalem Web-Studio. | [Architektur öffnen](.archify/architecture-recordandplay-20261217-121419/recordandplay-architecture.html) |
-| **Sequenz „Aufnahme → Review“** | Nachrichtenfluss vom Start im Popup über Content Script, Service Worker und optionale Audioaufnahme bis zum geladenen Review-Tab. | [Sequenz öffnen](.archify/sequence-aufnahme-review-20261217-121939/aufnahme-review.html) |
-| **Workflow „Aufnehmen/Monitoren → Ticket-Anhang“** | Nutzerperspektive mit Screens und Aktionen: manuelle Aufnahme oder URL-Monitoring, Review und HTML-Export bis zum manuellen Anhängen im Ticketsystem. | [Workflow öffnen](.archify/workflow-aufnahme-ticket-20261217-134924/aufnahme-ticket.html) |
+| **Projektarchitektur** | Komponenten und Zusammenspiel von Chrome Extension, Service Worker, Content Script, Speicherung und optionalem Web-Studio. | [Architektur öffnen](https://gpbollbach.github.io/RecordAndPlay/archify/architecture-recordandplay.html) |
+| **Sequenz „Aufnahme → Review“** | Nachrichtenfluss vom Start im Popup über Content Script, Service Worker und optionale Audioaufnahme bis zum geladenen Review-Tab. | [Sequenz öffnen](https://gpbollbach.github.io/RecordAndPlay/archify/sequence-aufnahme-review.html) |
+| **Workflow „Aufnehmen/Monitoren → Ticket-Anhang“** | Nutzerperspektive mit Screens und Aktionen: manuelle Aufnahme oder URL-Monitoring, Review und HTML-Export bis zum manuellen Anhängen im Ticketsystem. | [Workflow öffnen](https://gpbollbach.github.io/RecordAndPlay/archify/workflow-aufnahme-ticket.html) |
+
+Gesamtübersicht: [Architektur & Abläufe auf GitHub Pages](https://gpbollbach.github.io/RecordAndPlay/)
 
 ---
 
