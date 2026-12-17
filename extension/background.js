@@ -246,10 +246,13 @@ chrome.runtime.onStartup?.addListener(() => {
     .catch(() => {});
 });
 
-chrome.runtime.onInstalled?.addListener(() => {
+chrome.runtime.onInstalled?.addListener((details) => {
   Promise.all([readState(), readWatchConfig()])
     .then(([s]) => syncActionBadge(s.status))
     .catch(() => {});
+  if (details?.reason === "install") {
+    chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html"), active: true }).catch(() => {});
+  }
 });
 
 chrome.tabs?.onRemoved.addListener((tabId) => {

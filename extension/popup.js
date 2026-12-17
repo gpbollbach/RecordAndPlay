@@ -178,7 +178,7 @@ function renderStandbySummary() {
   if (!isWebUrl) {
     statusTextEl.textContent = "Bereit";
     statusTextEl.className = "status-text";
-    tabModeTitleEl.textContent = "Bereit für Vollaufnahme";
+    tabModeTitleEl.textContent = "Bereit für Aufnahme";
     tabModeSubEl.textContent = "Keine Web-URL im aktiven Tab";
     tabModeSubEl.className = "standby-sub";
   } else if (currentWatchConfig?.enabled === false) {
@@ -550,7 +550,7 @@ startBtn.addEventListener("click", async () => {
       throw new Error(res?.error || "Aufnahme konnte nicht gestartet werden.");
     }
     renderState(res.state);
-    showFeedback("Vollaufnahme aktiv. Navigiere und interagiere mit der Web-App.", "info");
+    showFeedback("Aufnahme aktiv. Navigiere und interagiere mit der Web-App.", "info");
   } catch (err) {
     showFeedback(err.message, "error");
     startBtn.disabled = false;

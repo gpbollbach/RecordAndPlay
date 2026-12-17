@@ -16,6 +16,7 @@ const topSettingsWrap = document.getElementById("topSettingsWrap");
 const topSettingsBtn = document.getElementById("topSettingsBtn");
 const topSettingsMenu = document.getElementById("topSettingsMenu");
 const topOpenJsonBtn = document.getElementById("topOpenJsonBtn");
+const topOpenWelcomeBtn = document.getElementById("topOpenWelcomeBtn");
 
 const emptyState = document.getElementById("emptyState");
 const workbenchContainer = document.getElementById("workbenchContainer");
@@ -1721,6 +1722,18 @@ if (topOpenJsonBtn) {
   topOpenJsonBtn.addEventListener("click", () => {
     setSettingsMenuOpen(false);
     openJsonInput.click();
+  });
+}
+
+if (topOpenWelcomeBtn) {
+  topOpenWelcomeBtn.addEventListener("click", () => {
+    setSettingsMenuOpen(false);
+    const url = chrome.runtime?.getURL ? chrome.runtime.getURL("welcome.html") : "welcome.html";
+    if (chrome.tabs?.create) {
+      chrome.tabs.create({ url, active: true }).catch(() => {});
+    } else {
+      window.location.href = url;
+    }
   });
 }
 

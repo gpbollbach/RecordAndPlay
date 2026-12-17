@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RecordAndPlay — Einführung &amp; Funktionen</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #64748b;
+        --accent: #4f46e5;
+        --accent-hover: #4338ca;
+        --watch: #0284c7;
+        --ok: #16a34a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.55;
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      header.topbar {
+        height: 56px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        padding: 0 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        white-space: nowrap;
+      }
+      .brand img {
+        width: 22px;
+        height: 22px;
+        display: block;
+      }
+      .nav-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      button,
+      a.btn-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 8px 16px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: background-color 140ms ease, border-color 140ms ease;
+      }
+      .btn-primary {
+        background: var(--accent);
+        color: #ffffff;
+      }
+      .btn-primary:hover {
+        background: var(--accent-hover);
+      }
+      .btn-secondary {
+        background: var(--surface);
+        color: var(--text);
+        border-color: #cbd5e1;
+      }
+      .btn-secondary:hover {
+        background: #f1f5f9;
+      }
+      main.container {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 36px 24px 56px;
+        display: flex;
+        flex-direction: column;
+        gap: 28px;
+      }
+      .hero {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 28px 32px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+      }
+      .hero-copy {
+        max-width: 660px;
+      }
+      .hero-kicker {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--accent);
+        margin-bottom: 6px;
+      }
+      .hero h1 {
+        margin: 0 0 10px;
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.25;
+        text-wrap: balance;
+      }
+      .hero p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+      }
+      .section-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 14px;
+      }
+      .section-head h2 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      .section-head span {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .feature-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+      @media (max-width: 780px) {
+        .feature-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .feature-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px 22px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .feature-num {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--accent);
+      }
+      .feature-num.watch {
+        color: var(--watch);
+      }
+      .feature-card h3 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .feature-card p {
+        margin: 0;
+        font-size: 13px;
+        color: #475569;
+      }
+      .feature-meta {
+        margin-top: 4px;
+        padding-top: 10px;
+        border-top: 1px solid #f1f5f9;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .workflow-panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 24px 28px;
+      }
+      .steps-row {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px;
+        margin-top: 16px;
+      }
+      @media (max-width: 780px) {
+        .steps-row {
+          grid-template-columns: 1fr;
+        }
+      }
+      .step-col {
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+      }
+      .step-col h4 {
+        margin: 6px 0 4px;
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .step-col p {
+        margin: 0;
+        font-size: 13px;
+        color: #475569;
+      }
+      .privacy-footer {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px 22px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        font-size: 12px;
+        color: #475569;
+      }
+      .privacy-title {
+        font-weight: 700;
+        color: var(--ok);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img src="icon-32.png" alt="" />
+        <span>RecordAndPlay</span>
+      </div>
+      <div class="nav-actions">
+        <button id="openReviewWelcomeBtn" class="btn-primary" type="button">
+          Review-Tab öffnen
+        </button>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="hero-kicker">Einführung &amp; Funktionsübersicht</div>
+          <h1>Web-Flows aufzeichnen, Fehler abfangen und Tests direkt im Review-Tab exportieren</h1>
+          <p>
+            RecordAndPlay läuft vollständig lokal in deinem Chrome-Browser – ohne Cloud-Upload und ohne fremde Server. Starte gezielt eine Aufnahme oder schütze deine Entwicklungs-URLs automatisch im Hintergrund.
+          </p>
+        </div>
+        <div class="hero-actions">
+          <button id="openReviewHeroBtn" class="btn-primary" type="button">
+            Zum Review-Tab
+          </button>
+          <a href="#features" class="btn-link btn-secondary">
+            Alle Funktionen ansehen
+          </a>
+        </div>
+      </section>
+
+      <section id="features">
+        <div class="section-head">
+          <h2>Alle Funktionen im Überblick</h2>
+          <span>Steuerung im Popup · Auswertung &amp; Export im Review-Tab</span>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <span class="feature-num mono">01.</span>
+            <h3>Aufnahme &amp; direkter Review-Sprung</h3>
+            <p>
+              Klicke im Extension-Popup auf <strong>Aufnahme starten</strong>, um alle Klicks, Eingaben, Formular-Submits, Navigationen und Vorher-/Nachher-Screenshots mitzuschneiden. Mit <strong>Aufnahme stoppen &amp; Review öffnen</strong> landest du direkt mit der fertigen Session im Review-Tab.
+            </p>
+            <div class="feature-meta">
+              Optional im Optionen-Menü: Mikrofon-Audio (<code class="mono">.webm</code>) · Laufende JS-Fehler
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num watch mono">02.</span>
+            <h3>URL-Auto-Schutz (3-Schritte-Ringpuffer)</h3>
+            <p>
+              Hinterlege eigene Domains oder Pfad-Patterns (z. B. <code class="mono">http://localhost:3000/*</code>) direkt im Popup. Auf überwachten Seiten merkt sich die Extension automatisch die letzten 3 Interaktionen samt Screenshots – über <strong>In Review öffnen</strong> jederzeit abrufbar, auch ohne Fehler.
+            </p>
+            <div class="feature-meta">
+              Badge-Anzeige am Icon: <code class="mono">MON</code> / <code class="mono">M:1</code>–<code class="mono">M:3</code>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num watch mono">03.</span>
+            <h3>JS-Fehler-Overlay &amp; DOM-Snapshot</h3>
+            <p>
+              Passiert auf einer überwachten URL ein unbemerkter JavaScript-Fehler, eine unhandled Promise Rejection oder ein <code class="mono">console.error</code>, erscheint ein dezentes Overlay direkt auf der Seite. Die letzten 3 Schritte und ein bereinigter vollständiger DOM-Snapshot (<code class="mono">.html</code>) werden als Vorfall gesichert.
+            </p>
+            <div class="feature-meta">
+              Inklusive Stacktrace, Fehlertyp und direktem Klick in den Review-Tab
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num mono">04.</span>
+            <h3>Screenshot-Maskierung &amp; Markierungen</h3>
+            <p>
+              Bevor du einen Bericht teilst, kannst du sensible Daten wie E-Mail-Adressen, Namen oder Beträge per verschieb- und skalierbarem Kasten direkt in den Screenshot einbrennen (Schwärzen oder Weichzeichnen). Zusätzlich lassen sich farbige Hinweis-Kästen und Schritt-Notizen ergänzen.
+            </p>
+            <div class="feature-meta">
+              Maskierte Bereiche verändern die gespeicherte PNG/JPEG-Datei dauerhaft
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num mono">05.</span>
+            <h3>Live-Replay im Browser</h3>
+            <p>
+              Spiele aufgezeichnete Schritte über <strong>Im Browser abspielen</strong> direkt gegen deine laufende Web-App ab. Geschwindigkeit, Auto-Wait-Timeout, ein optionaler Benutzer-Override sowie automatisches Pausieren bei Passwort-Feldern sind integriert.
+            </p>
+            <div class="feature-meta">
+              Schritt-Status und genutzter Locator werden in der Zeitleiste protokolliert
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num mono">06.</span>
+            <h3>Playwright, HTML-Bericht &amp; DOM-Export</h3>
+            <p>
+              Im Review-Tab erhältst du lauffähigen Playwright-TypeScript-Code (<code class="mono">.spec.ts</code>) inklusive optionaler Parametrisierung (<code class="mono">TEST_USERNAME</code>), den eigenständigen HTML-Report (<strong>Download Schritte als html</strong>), den DOM-Snapshot sowie <code class="mono">session.json</code> im Zahnrad-Menü.
+            </p>
+            <div class="feature-meta">
+              HTML-Reports enthalten Replay-Steuerung und Zoom-Lightbox ohne Server
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="workflow-panel">
+        <div class="section-head" style="margin-bottom: 0;">
+          <h2>So startest du in 3 Schritten</h2>
+          <span>Pinne das RecordAndPlay-Icon in der Chrome-Leiste</span>
+        </div>
+        <div class="steps-row">
+          <div class="step-col">
+            <span class="feature-num mono">Schritt 1</span>
+            <h4>Dev-URLs schützen</h4>
+            <p>
+              Öffne deine Web-App und klicke im Popup auf <strong>+ Domain überwachen</strong>, damit die letzten 3 Schritte bei jedem Bug automatisch gesichert werden.
+            </p>
+          </div>
+          <div class="step-col">
+            <span class="feature-num mono">Schritt 2</span>
+            <h4>Aufnahme durchführen</h4>
+            <p>
+              Für komplette Abläufe klicke auf <strong>Aufnahme starten</strong>, führe den Ablauf aus und beende ihn mit <strong>Aufnahme stoppen &amp; Review öffnen</strong>.
+            </p>
+          </div>
+          <div class="step-col">
+            <span class="feature-num mono">Schritt 3</span>
+            <h4>Prüfen &amp; Exportieren</h4>
+            <p>
+              Maskiere im Review-Tab bei Bedarf vertrauliche Stellen, prüfe das Replay und exportiere den Playwright-Test, die Schritte als HTML oder den DOM-Snapshot.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="privacy-footer">
+        <div>
+          <span class="privacy-title">Datenschutz lokal im Browser:</span>
+          Eingaben in Passwort-Feldern (<code class="mono">type=&quot;password&quot;</code>) werden sofort im Tab durch <code class="mono">***MASKED***</code> ersetzt und auch im DOM-Snapshot maskiert.
+        </div>
+        <span class="mono">Keine Cloud · Keine externen APIs</span>
+      </section>
+    </main>
+
+    <script src="welcome.js"></script>
+  </body>
+</html>

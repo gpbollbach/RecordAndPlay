@@ -49,6 +49,31 @@
         display: block;
         flex-shrink: 0;
       }
+      .header-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .help-icon-btn {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border-radius: 6px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #475569;
+        font-size: 12px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        text-decoration: none;
+        flex-shrink: 0;
+      }
+      .help-icon-btn:hover {
+        background: #f1f5f9;
+        color: #0f172a;
+      }
       .status-text {
         font-size: 12px;
         font-weight: 600;
@@ -486,7 +511,18 @@
         <img src="icon-32.png" alt="" class="brand-icon" />
         <span>RecordAndPlay</span>
       </div>
-      <div id="statusText" class="status-text">Bereit</div>
+      <div class="header-right">
+        <div id="statusText" class="status-text">Bereit</div>
+        <a
+          id="openHelpLink"
+          class="help-icon-btn"
+          href="welcome.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Funktionen &amp; Einführung öffnen"
+          aria-label="Funktionen und Einführung öffnen"
+        >?</a>
+      </div>
     </header>
 
     <section id="capturePanel" class="panel">
@@ -536,7 +572,7 @@
         </div>
 
         <button id="startBtn" class="btn-primary" type="button">
-          Vollaufnahme starten
+          Aufnahme starten
         </button>
 
         <div class="review-shortcut-row">
