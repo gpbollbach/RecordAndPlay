@@ -74,6 +74,40 @@
         background: #f1f5f9;
         color: #0f172a;
       }
+      .help-icon-btn.highlight {
+        border-color: #4f46e5;
+        background: #eef2ff;
+        color: #4338ca;
+        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.16);
+      }
+      .welcome-card {
+        background: #eef2ff;
+        border: 1px solid #c7d2fe;
+        border-radius: 10px;
+        padding: 13px;
+        margin-bottom: 12px;
+      }
+      .welcome-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: #1e1b4b;
+        margin-bottom: 4px;
+      }
+      .welcome-text {
+        font-size: 12px;
+        color: #312e81;
+        line-height: 1.45;
+        margin-bottom: 10px;
+      }
+      .welcome-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .welcome-actions button {
+        padding: 8px 11px;
+        font-size: 12px;
+      }
       .status-text {
         font-size: 12px;
         font-weight: 600;
@@ -524,6 +558,21 @@
         >?</a>
       </div>
     </header>
+
+    <section id="firstRunWelcomeCard" class="welcome-card" hidden>
+      <div class="welcome-title">Hallo bei RecordAndPlay!</div>
+      <div class="welcome-text">
+        Oben rechts über das <strong>?</strong> findest du jederzeit eine Übersicht aller Funktionen – für Einsteiger ohne Fachsprache und für Entwickler.
+      </div>
+      <div class="welcome-actions">
+        <button id="welcomeShowHelpBtn" class="btn-primary" type="button">
+          Ja, zeig mir die Hilfeseite
+        </button>
+        <button id="welcomeDismissBtn" class="btn-secondary" type="button">
+          Kenne ich schon, los geht’s
+        </button>
+      </div>
+    </section>
 
     <section id="capturePanel" class="panel">
       <div id="recordingStateView" hidden>

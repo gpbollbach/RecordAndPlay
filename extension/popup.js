@@ -1,4 +1,8 @@
 const statusTextEl = document.getElementById("statusText");
+const openHelpLink = document.getElementById("openHelpLink");
+const firstRunWelcomeCard = document.getElementById("firstRunWelcomeCard");
+const welcomeShowHelpBtn = document.getElementById("welcomeShowHelpBtn");
+const welcomeDismissBtn = document.getElementById("welcomeDismissBtn");
 const capturePanelEl = document.getElementById("capturePanel");
 const recordingStateViewEl = document.getElementById("recordingStateView");
 const standbyStateViewEl = document.getElementById("standbyStateView");
@@ -141,6 +145,8 @@ function renderState(state) {
   }
 
   if (isRecording) {
+    if (firstRunWelcomeCard) firstRunWelcomeCard.hidden = true;
+    if (openHelpLink) openHelpLink.classList.remove("highlight");
     statusTextEl.textContent = "Aufnahme läuft";
     statusTextEl.className = "status-text recording";
     const errSuffix = state.recordJsErrors !== false ? ", JS-Fehler" : "";
@@ -695,5 +701,58 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 });
 
+async function dismissFirstRunWelcome() {
+  if (firstRunWelcomeCard) {
+    firstRunWelcomeCard.hidden = true;
+  }
+  if (openHelpLink) {
+    openHelpLink.classList.remove("highlight");
+  }
+  try {
+    await chrome.storage.local.set({ onboardingPopupDismissed: true });
+  } catch {
+    // Ignore storage error
+  }
+}
+
+async function initFirstRunWelcome() {
+  if (!firstRunWelcomeCard) return;
+  try {
+    const res = await chrome.storage.local.get(["onboardingPopupDismissed"]);
+    const dismissed = Boolean(res?.onboardingPopupDismissed);
+    const isRecording = currentState?.status === "recording";
+    const show = !dismissed && !isRecording;
+    firstRunWelcomeCard.hidden = !show;
+    if (openHelpLink) {
+      openHelpLink.classList.toggle("highlight", show);
+    }
+  } catch {
+    // Leave hidden if storage check fails
+  }
+}
+
+if (welcomeShowHelpBtn) {
+  welcomeShowHelpBtn.addEventListener("click", async () => {
+    await dismissFirstRunWelcome();
+    const url = chrome.runtime?.getURL ? chrome.runtime.getURL("welcome.html") : "welcome.html";
+    if (chrome.tabs?.create) {
+      await chrome.tabs.create({ url, active: true }).catch(() => {});
+    }
+  });
+}
+
+if (welcomeDismissBtn) {
+  welcomeDismissBtn.addEventListener("click", () => {
+    void dismissFirstRunWelcome();
+  });
+}
+
+if (openHelpLink) {
+  openHelpLink.addEventListener("click", () => {
+    void dismissFirstRunWelcome();
+  });
+}
+
+void initFirstRunWelcome();
 void loadInitialState();
 void loadWatchState();

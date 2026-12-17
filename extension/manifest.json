@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "RecordAndPlay",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Zeichnet Browser-Walkthroughs (DOM-Events, Screenshots, JS-Fehler, DOM-Snapshot und optionales Audio) sowie automatische Watchlist-Fehler lokal auf.",
   "icons": {
     "16": "icon-16.png",
