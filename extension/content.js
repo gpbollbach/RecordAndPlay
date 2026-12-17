@@ -722,6 +722,8 @@
       stack: p.stack || null,
     };
 
+    const domSnapshot = captureSanitizedDomSnapshot();
+
     if (manualActive) {
       try {
         chrome.runtime.sendMessage(
@@ -732,6 +734,7 @@
               clientEpochMs: Number(p.clientEpochMs) || Date.now(),
               url: p.url || window.location.href,
               errorMeta,
+              domSnapshot,
             },
           },
           () => {
@@ -744,7 +747,6 @@
       return;
     }
 
-    const domSnapshot = captureSanitizedDomSnapshot();
     try {
       chrome.runtime.sendMessage(
         {
@@ -1104,6 +1106,11 @@
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === "WATCH_URL_CHANGED") {
       syncJsErrorCaptureBridge();
+      return false;
+    }
+
+    if (message?.type === "CAPTURE_DOM_SNAPSHOT") {
+      sendResponse({ ok: true, domSnapshot: captureSanitizedDomSnapshot() });
       return false;
     }
 

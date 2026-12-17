@@ -11,6 +11,7 @@ const openJsonInput = document.getElementById("openJsonInput");
 const emptyOpenJsonBtn = document.getElementById("emptyOpenJsonBtn");
 const topDownloadAudioBtn = document.getElementById("topDownloadAudioBtn");
 const topDownloadJsonBtn = document.getElementById("topDownloadJsonBtn");
+const topDownloadDomBtn = document.getElementById("topDownloadDomBtn");
 const topDownloadHtmlBtn = document.getElementById("topDownloadHtmlBtn");
 const topDownloadCodeBtn = document.getElementById("topDownloadCodeBtn");
 
@@ -57,6 +58,7 @@ const testNameInput = document.getElementById("testNameInput");
 const parameterizeUsernameCheckbox = document.getElementById("parameterizeUsernameCheckbox");
 const copyBugReportBtn = document.getElementById("copyBugReportBtn");
 const downloadBugReportBtn = document.getElementById("downloadBugReportBtn");
+const downloadDomHtmlBtn = document.getElementById("downloadDomHtmlBtn");
 const copyCodeBtn = document.getElementById("copyCodeBtn");
 const downloadCodeBtn = document.getElementById("downloadCodeBtn");
 const actionBanner = document.getElementById("actionBanner");
@@ -934,6 +936,8 @@ function loadBundleIntoUi(bundle) {
     topDownloadAudioBtn.hidden = true;
     topDownloadAudioBtn.disabled = true;
     topDownloadJsonBtn.disabled = true;
+    if (topDownloadDomBtn) topDownloadDomBtn.hidden = true;
+    if (downloadDomHtmlBtn) downloadDomHtmlBtn.hidden = true;
     topDownloadHtmlBtn.disabled = true;
     topDownloadCodeBtn.disabled = true;
     sessionMetaLine.textContent = "Ohne Server · Playwright TypeScript";
@@ -946,11 +950,25 @@ function loadBundleIntoUi(bundle) {
   topDownloadHtmlBtn.disabled = false;
   topDownloadCodeBtn.disabled = false;
 
+  const hasAnyDom = Boolean(findPrimaryDomSnapshot(bundle));
+  if (topDownloadDomBtn) {
+    topDownloadDomBtn.hidden = !hasAnyDom;
+    topDownloadDomBtn.disabled = !hasAnyDom;
+  }
+  if (downloadDomHtmlBtn) {
+    downloadDomHtmlBtn.hidden = !hasAnyDom;
+    downloadDomHtmlBtn.disabled = !hasAnyDom;
+  }
+
   const firstAutoErr =
     bundle.captureSource === "watch-auto"
       ? bundle.events.find((e) => e.eventType === "js-error")
       : null;
-  selectedEventId = firstAutoErr?.eventId ?? bundle.events[0]?.eventId ?? null;
+  const lastWatchStep =
+    bundle.captureSource === "watch-buffer" && bundle.events.length > 0
+      ? bundle.events[bundle.events.length - 1]
+      : null;
+  selectedEventId = firstAutoErr?.eventId ?? lastWatchStep?.eventId ?? bundle.events[0]?.eventId ?? null;
   testNameInput.value = bundle.sessionId || "walkthrough";
   const startUrl = bundle.startUrl || bundle.events[0]?.url || "—";
   replayStartUrlLabel.textContent = `Start-URL: ${startUrl}`;
@@ -1719,6 +1737,41 @@ downloadBugReportBtn.addEventListener("click", () => {
   triggerDownload(new Blob([markdown], { type: "text/markdown;charset=utf-8" }), filename);
   showBanner(`${filename} heruntergeladen.`);
 });
+
+function findPrimaryDomSnapshot(bundle = currentBundle) {
+  if (!bundle || !Array.isArray(bundle.events)) return null;
+  const selected = selectedEventId
+    ? bundle.events.find((e) => e.eventId === selectedEventId)
+    : null;
+  if (selected?.domSnapshot?.html) {
+    return { html: selected.domSnapshot.html, id: selected.eventId };
+  }
+  for (let i = bundle.events.length - 1; i >= 0; i -= 1) {
+    const evt = bundle.events[i];
+    if (evt?.domSnapshot?.html) {
+      return { html: evt.domSnapshot.html, id: evt.eventId };
+    }
+  }
+  return null;
+}
+
+function downloadPrimaryDomSnapshot() {
+  const snap = findPrimaryDomSnapshot();
+  if (!snap) {
+    showBanner("Kein DOM-Snapshot in dieser Aufnahme vorhanden.");
+    return;
+  }
+  const filename = `dom-snapshot-${snap.id || currentBundle?.sessionId || Date.now()}.html`;
+  triggerDownload(new Blob([snap.html], { type: "text/html;charset=utf-8" }), filename);
+  showBanner(`${filename} heruntergeladen.`);
+}
+
+if (downloadDomHtmlBtn) {
+  downloadDomHtmlBtn.addEventListener("click", downloadPrimaryDomSnapshot);
+}
+if (topDownloadDomBtn) {
+  topDownloadDomBtn.addEventListener("click", downloadPrimaryDomSnapshot);
+}
 
 topDownloadAudioBtn.addEventListener("click", () => {
   if (!currentBundle?.audioBase64) return;

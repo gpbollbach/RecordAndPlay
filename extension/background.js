@@ -1563,6 +1563,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         (payload.clientEpochMs || Date.now()) - (state.startedAtEpochMs || Date.now())
       );
 
+      const domSnapshot =
+        payload.domSnapshot && typeof payload.domSnapshot.html === "string"
+          ? {
+              capturedAt: payload.domSnapshot.capturedAt || new Date().toISOString(),
+              title: String(payload.domSnapshot.title || ""),
+              url: String(payload.domSnapshot.url || payload.url || ""),
+              nodeCount: Number(payload.domSnapshot.nodeCount || 0),
+              truncated: Boolean(payload.domSnapshot.truncated),
+              html: payload.domSnapshot.html,
+            }
+          : null;
+
       const record = {
         eventId: payload.eventId,
         timestampMs,
@@ -1570,6 +1582,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         url: payload.url || "",
         value: null,
         errorMeta,
+        domSnapshot,
         elementMeta: {
           tagName: "window",
           id: null,
@@ -1755,6 +1768,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         ...rest,
         timestampMs: Math.max(0, (clientEpochMs || baseEpochMs) - baseEpochMs),
       }));
+
+      let liveDomSnapshot = null;
+      if (targetTabId != null) {
+        const snapRes = await chrome.tabs
+          .sendMessage(targetTabId, { type: "CAPTURE_DOM_SNAPSHOT" })
+          .catch(() => null);
+        if (snapRes?.ok && snapRes.domSnapshot && typeof snapRes.domSnapshot.html === "string") {
+          liveDomSnapshot = snapRes.domSnapshot;
+        }
+      }
+      if (liveDomSnapshot && events.length > 0) {
+        events[events.length - 1] = {
+          ...events[events.length - 1],
+          domSnapshot: liveDomSnapshot,
+        };
+      }
 
       const watchConfig = cachedWatchConfig || (await readWatchConfig());
       const tab = targetTabId != null ? await chrome.tabs.get(targetTabId).catch(() => null) : activeTab;

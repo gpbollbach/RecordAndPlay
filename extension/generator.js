@@ -1018,6 +1018,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
                   <button type="button" data-artifact="code" class="active">Playwright (TS)</button>
                   <button type="button" data-artifact="bug">Bug-Bericht (.md)</button>
                 </div>
+                <button id="downloadDomArtifactBtn" class="btn-secondary" type="button" hidden>DOM (.html) laden</button>
                 <button id="copyArtifactBtn" class="btn-secondary" type="button">Kopieren</button>
                 <button id="downloadArtifactBtn" class="btn-primary" type="button">Datei laden</button>
               </div>
@@ -1104,6 +1105,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         var selectorMetaGrid = document.getElementById("selectorMetaGrid");
         var artifactFilename = document.getElementById("artifactFilename");
         var artifactTabGroup = document.getElementById("artifactTabGroup");
+        var downloadDomArtifactBtn = document.getElementById("downloadDomArtifactBtn");
         var copyArtifactBtn = document.getElementById("copyArtifactBtn");
         var downloadArtifactBtn = document.getElementById("downloadArtifactBtn");
         var actionBanner = document.getElementById("actionBanner");
@@ -2023,6 +2025,29 @@ export function generateStandaloneReviewHtml(session, options = {}) {
             triggerDownload(generatedTest.code, "text/plain;charset=utf-8", generatedTest.filename);
           }
         });
+
+        function findPrimaryDomSnap() {
+          var sel = selectedEventId ? events.find(function (e) { return e.eventId === selectedEventId; }) : null;
+          if (sel && sel.domSnapshot && sel.domSnapshot.html) {
+            return { html: sel.domSnapshot.html, id: sel.eventId };
+          }
+          for (var i = events.length - 1; i >= 0; i -= 1) {
+            if (events[i] && events[i].domSnapshot && events[i].domSnapshot.html) {
+              return { html: events[i].domSnapshot.html, id: events[i].eventId };
+            }
+          }
+          return null;
+        }
+
+        if (downloadDomArtifactBtn) {
+          var hasAnyDomSnap = Boolean(findPrimaryDomSnap());
+          downloadDomArtifactBtn.hidden = !hasAnyDomSnap;
+          downloadDomArtifactBtn.addEventListener("click", function () {
+            var snap = findPrimaryDomSnap();
+            if (!snap) return;
+            triggerDownload(snap.html, "text/html;charset=utf-8", "dom-snapshot-" + (snap.id || "session") + ".html");
+          });
+        }
 
         topCodeDownloadBtn.addEventListener("click", function () {
           triggerDownload(generatedTest.code, "text/plain;charset=utf-8", generatedTest.filename);
