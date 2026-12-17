@@ -1,0 +1,527 @@
+{
+  "schemaVersion": 1,
+  "title": "RecordAndPlay verstehen",
+  "subtitle": "Ein geführter Rundgang durch Chrome Extension, Review-Flow, URL-Monitoring und Web-Studio",
+  "project": "RecordAndPlay",
+  "summary": "RecordAndPlay zeichnet Browser-Walkthroughs auf – als serverlose Chrome Extension (Manifest V3) mit lokalem Review-Tab, optionalem Live-Replay, URL-Monitoring und Testcode-Export. Parallel dazu steht ein optionales Web-Studio aus React-Frontend und Express-Backend bereit, das Sessions importiert, auswertet und die Extension als ZIP ausliefert.\n\nDieser Walkthrough folgt dem Weg eines Klicks: vom Popup über Content Script und Service Worker bis zum Session-Bundle, Review-Tab und generierten Test. Danach weißt du, wo du für Änderungen an Aufnahme, Export, Watchlist oder Testgenerierung ansetzen musst.",
+  "language": "de",
+  "generatedAt": "2026-12-17T13:31:00Z",
+  "estimatedMinutes": 15,
+  "repository": {
+    "url": "https://github.com/gpbollbach/RecordAndPlay.git",
+    "revision": "46feb5e",
+    "root": "."
+  },
+  "overview": {
+    "purpose": "RecordAndPlay erfasst Klick- und Eingabeabläufe in Webseiten inklusive Screenshots, JS-Fehlern, DOM-Snapshots und optionalem Audio. Die Extension prüft und exportiert diese Aufnahmen lokal; das optionale Web-Studio importiert `session.json`-Bundles und generiert daraus automatisiert Testcode.",
+    "audience": "Entwicklerinnen, Entwickler und QA, die das Projekt neu kennenlernen oder gezielt an Aufnahme, Datenschutzmaskierung, Review, Live-Replay, Watchlist oder Testgenerierung arbeiten wollen.",
+    "prerequisites": [
+      "Google Chrome zum Laden der entpackten Extension",
+      "Node.js und npm für das optionale Web-Studio",
+      "Grundverständnis von Chrome-Extensions (Manifest V3, Service Worker, Content Scripts) und React/Express"
+    ],
+    "goals": [
+      "Die zwei Betriebsarten und ihre Einstiegspunkte unterscheiden",
+      "Eine Aufnahme vom Popup-Klick bis zum Session-Bundle nachvollziehen",
+      "Review-Tab, Exporte, Live-Replay und URL-Monitoring einordnen",
+      "Die Testgenerierung im Studio und die getrennte Generator-Datei der Extension wiederfinden"
+    ],
+    "nonGoals": [
+      "Vollständige Referenz aller UI-Texte und CSS-Klassen",
+      "Einzeltutorial für jede Exportfunktion des Review-Tabs",
+      "Sicherheitsaudit der Extension-Berechtigungen"
+    ],
+    "keyAreas": [
+      {
+        "label": "Extension-Manifest",
+        "path": "extension/manifest.json",
+        "note": "MV3, v1.4.2: Service Worker, Popup, Content Scripts und MAIN-World-Monitor"
+      },
+      {
+        "label": "Aufnahme & Watchlist",
+        "path": "extension/background.js",
+        "note": "Orchestrierung im Service Worker: State, Screenshots, Ringpuffer, Replay"
+      },
+      {
+        "label": "Seiten-Interaktion",
+        "path": "extension/content.js",
+        "note": "DOM-Listener, Element-Metadaten, Passwort-Maskierung, DOM-Snapshot"
+      },
+      {
+        "label": "Review-Tab",
+        "path": "extension/review.js",
+        "note": "Timeline, Screenshot-Inspektor, Masken, Replay-Steuerung, Exporte"
+      },
+      {
+        "label": "Browser-Generator",
+        "path": "extension/generator.js",
+        "note": "Lokale Testcode-, Bug-Report- und Standalone-HTML-Erzeugung ohne Build"
+      },
+      {
+        "label": "Studio-Backend",
+        "path": "server.ts",
+        "note": "Express-API, Session-Persistenz, Extension-ZIP, Vite/SPA-Auslieferung"
+      },
+      {
+        "label": "Geteilter Generator",
+        "path": "src/shared/generator.ts",
+        "note": "Playwright TS/Python und Selenium plus Transkript-Parsing fürs Studio"
+      },
+      {
+        "label": "Studio-UI",
+        "path": "src/App.tsx",
+        "note": "React-Workbench mit Session-Liste, Timeline, Inspektor und Code-Panel"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "projektaufbau",
+      "title": "Projektaufbau und zwei Betriebsarten verstehen",
+      "goal": "Erkennen, welche Teile vollständig lokal im Browser laufen und wann das optionale Web-Studio ins Spiel kommt.",
+      "summary": "Die Chrome Extension liegt komplett in `extension/` und benötigt keinen Server. Ihr Manifest registriert den Service Worker `background.js`, das Popup `popup.html` sowie zwei Content-Script-Einträge: `watchlist-matcher.js` und `content.js` starten bei `document_idle`, während `page-error-monitor.js` bereits bei `document_start` im `MAIN`-World-Kontext läuft, um JS-Fehler der Seite abzufangen.\n\nDas optionale Web-Studio besteht aus `server.ts` und der React-App unter `src/`. Express startet auf `PORT` (Standard `3000`), bedient die REST-API und liefert im Entwicklungsmodus die React-App über Vite-Middleware aus; im Produktionsmodus (`NODE_ENV=production`) kommen die gebauten Dateien aus `dist/`.",
+      "points": [
+        "`extension/` ist ein eigenständiges MV3-Paket ohne Build-Schritt und ohne Backend-Zwang.",
+        "`server.ts` ist zweigeteilt: API-Routen und Auslieferung des Extensions-ZIPs sowie die SPA-Auslieferung.",
+        "`npm run dev` startet `tsx server.ts`; `npm run build` erzeugt das Vite-Bundle in `dist/`.",
+        "Beim ersten Start legt `seedDemoSessionIfEmpty()` eine Demo-Session in `recordings/demo_portal_login` an."
+      ],
+      "flow": [
+        {
+          "title": "Extension registrieren",
+          "detail": "Chrome lädt `extension/` als entpackte Erweiterung; das Manifest aktiviert `background.js` als Service Worker."
+        },
+        {
+          "title": "Seiten-Skripte injizieren",
+          "detail": "Auf allen URLs laufen `watchlist-matcher.js` und `content.js` bei `document_idle`, `page-error-monitor.js` im MAIN-World bei `document_start`."
+        },
+        {
+          "title": "Optional Studio starten",
+          "detail": "`npm run dev` startet Express mit Vite-Middleware; `server.ts` stellt API, Extension-ZIP und die React-Oberfläche auf Port `3000` bereit."
+        },
+        {
+          "title": "Demo-Daten sicherstellen",
+          "detail": "`seedDemoSessionIfEmpty()` ruft `createSampleSession()` aus `server/sampleSession.ts` auf, falls noch keine Session in `recordings/` liegt."
+        }
+      ],
+      "code": [
+        {
+          "path": "extension/manifest.json",
+          "language": "json",
+          "lines": "32-49",
+          "snippet": "  \"background\": {\n    \"service_worker\": \"background.js\"\n  },\n  \"content_scripts\": [\n    {\n      \"matches\": [\"<all_urls>\"],\n      \"js\": [\"watchlist-matcher.js\", \"content.js\"],\n      \"run_at\": \"document_idle\",\n      \"all_frames\": false\n    },\n    {\n      \"matches\": [\"<all_urls>\"],\n      \"js\": [\"page-error-monitor.js\"],\n      \"run_at\": \"document_start\",\n      \"world\": \"MAIN\",\n      \"all_frames\": false\n    }\n  ]",
+          "note": "Die drei Skripte haben klar getrennte Rollen: UI/Steuerung im Service Worker, Interaktion im Content Script, Fehlerbeobachtung im MAIN-World."
+        }
+      ],
+      "sources": [
+        {
+          "path": "README.md",
+          "label": "Projektüberblick und zwei Betriebsarten",
+          "lines": "11-18"
+        },
+        {
+          "path": "extension/manifest.json",
+          "label": "Manifest, Berechtigungen und Skript-Registrierung",
+          "lines": "1-50"
+        },
+        {
+          "path": "package.json",
+          "label": "npm-Skripte und Abhängigkeiten",
+          "lines": "6-13"
+        },
+        {
+          "path": "server.ts",
+          "label": "Serverstart, API-Grundgerüst und Vite/Static-Auslieferung",
+          "lines": "110-130, 318-342"
+        }
+      ],
+      "checkpoints": [
+        "Du kannst erklären, warum die Extension auch ohne laufenden Server funktioniert.",
+        "Du weißt, welche zwei Content-Script-Dateien bei `document_idle` und welche im MAIN-World bei `document_start` starten.",
+        "Du kannst `npm run dev`, `npm run build` und `server.ts` der passenden Betriebsart zuordnen."
+      ]
+    },
+    {
+      "id": "aufnahme-starten",
+      "title": "Aufnahme starten: vom Popup in den Content-Script-Listener",
+      "goal": "Den Weg vom Klick auf „Aufnahme starten“ bis zum ersten erfassten DOM-Event nachvollziehen.",
+      "summary": "Im Popup sendet der Klick auf `startBtn` eine `START_RECORDING`-Nachricht mit den Optionen für Audio und JS-Fehler an den Service Worker. `handleStartRecording()` startet bei Bedarf das Offscreen-Dokument für das Mikrofon, erzeugt eine Session-ID im Format `rec_<ISO-Zeitstempel>`, setzt den Status auf `recording` und injiziert `page-error-monitor.js` sowie `content.js` vorsichtshalber in den aktiven Tab.\n\nDer Content Script erfährt den Aufnahmestatus über `chrome.storage.onChanged` und registriert Capture-Listener auf `pointerdown`, `keydown`, `click`, `change` und `submit`. Passwortfelder werden bereits in `extractElementValue()` durch `***MASKED***` ersetzt, bevor das Event den Tab verlässt. `buildElementMeta()` sammelt die Locator-Kandidaten (`data-testid`, `aria-label`, Rolle, Platzhalter, ID, CSS-Selektor), aus denen später der Testcode entsteht.",
+      "points": [
+        "Das Popup enthält keine Aufnahmelogik; es rendert nur den State und sendet Nachrichten an den Service Worker.",
+        "`handleStartRecording()` ist idempotent: Läuft bereits eine Aufnahme, liefert sie den aktuellen State zurück.",
+        "Content-Script-Listener nutzen Capture-Phase (`true`), damit Events vor Anwendungs-Handlern gesehen werden.",
+        "Passwortwerte und Passwort-`outerHTML` werden schon bei der Erfassung maskiert."
+      ],
+      "flow": [
+        {
+          "title": "Popup sendet Start",
+          "detail": "`startBtn` in `extension/popup.js` ruft `chrome.runtime.sendMessage({ type: \"START_RECORDING\", ... })` mit Audio- und Fehleroptionen auf."
+        },
+        {
+          "title": "Service Worker richtet Aufnahme ein",
+          "detail": "`handleStartRecording()` startet optional das Offscreen-Dokument, setzt Session-ID, Startzeit und Status `recording` und injiziert die Skripte in den aktiven Tab."
+        },
+        {
+          "title": "Content Script synchronisiert sich",
+          "detail": "`chrome.storage.onChanged` aktualisiert `isRecording`; der Content Script meldet per `window.postMessage` an den MAIN-World-Monitor, ob JS-Fehler erfasst werden sollen."
+        },
+        {
+          "title": "Interaktion wird gemeldet",
+          "detail": "`pointerdown`/`keydown` senden `PRE_CAPTURE_SCREENSHOT`, `click`/`change`/`submit` senden `RECORD_DOM_EVENT` mit `ElementMeta` und maskiertem Wert."
+        }
+      ],
+      "code": [
+        {
+          "path": "extension/content.js",
+          "language": "js",
+          "lines": "203-211",
+          "snippet": "  function extractElementValue(el) {\n    if (el instanceof HTMLInputElement) {\n      if (isPasswordField(el)) return \"***MASKED***\";\n      const type = (el.type || \"\").toLowerCase();\n      if (type === \"checkbox\" || type === \"radio\") {\n        return el.checked ? el.value || \"checked\" : \"unchecked\";\n      }\n      return el.value ?? \"\";\n    }",
+          "note": "Die Maskierung passiert im Browser-Tab selbst – der Klartext eines Passworts wird nie an den Service Worker gesendet."
+        }
+      ],
+      "sources": [
+        {
+          "path": "extension/popup.js",
+          "label": "Start-, Options- und Stop-Buttons",
+          "lines": "505-583"
+        },
+        {
+          "path": "extension/background.js",
+          "label": "handleStartRecording und Skript-Injektion",
+          "lines": "518-594"
+        },
+        {
+          "path": "extension/content.js",
+          "label": "State-Sync, Listener und Event-Versand",
+          "lines": "82-119, 203-250, 285-396"
+        },
+        {
+          "path": "extension/manifest.json",
+          "label": "Berechtigungen (scripting, storage, offscreen)",
+          "lines": "12-18"
+        }
+      ],
+      "checkpoints": [
+        "Du kannst den Nachrichtentyp nennen, mit dem das Popup die Aufnahme startet.",
+        "Du findest die Stelle, an der Passwortwerte maskiert werden, bevor sie den Tab verlassen.",
+        "Du kannst erklären, warum sowohl `pointerdown` als auch `click` behandelt werden."
+      ]
+    },
+    {
+      "id": "session-bundle-und-datenschutz",
+      "title": "Screenshots, Maskierung und das Session-Bundle",
+      "goal": "Verstehen, wie aus einzelnen Events ein vollständiges Session-Bundle wird und welche Schutzmaßnahmen vor dem Speichern greifen.",
+      "summary": "Bei `RECORD_DOM_EVENT` reserviert der Service Worker sofort einen Screenshot (`resolveScreenshotPromiseForEvent`), bevor er auf `chrome.storage.local` wartet. So bleibt die Aufnahme auch bei langsamen Storage-Schreibvorgängen reaktionsschnell. Screenshots werden über `chrome.tabs.captureVisibleTab` ratenbegrenzt (`MIN_CAPTURE_INTERVAL_MS = 520`) erzeugt; bei Klicks auf Buttons und bei Submit-Events folgt rund 600 ms später ein Post-Screenshot für das Ergebnis.\n\nDer MAIN-World-Monitor fängt `error`, `unhandledrejection` und `console.error` ab und schickt sie über `window.postMessage` an den Content Script, der sie als `RECORD_JS_ERROR` weiterleitet. Für DOM-Snapshots klont `captureSanitizedDomSnapshot()` das Dokument, entfernt das Extension-Overlay und maskiert sensible Felder (`type=\"password\"`, Passwort-Autocomplete, `cc-*`, `data-sensitive`/`data-mask`) mit `***MASKED***`; die Ausgabe wird bei 1,5 MB gekürzt.\n\nBeim Stoppen wartet `handleStopRecording()` kurz auf laufende Screenshot-Aufgaben, beendet die Audioaufnahme und schnürt das `SessionBundle` aus `sessionId`, `startUrl`, `durationMs`, `audioBase64` und `events`. Der vollständige Bundle bleibt im Speicher des Service Workers; zusätzlich wird er – wenn die Storage-Quota es erlaubt – unter `lastFullBundle` gesichert. Danach öffnet der Service Worker den Review-Tab.",
+      "points": [
+        "Screenshot-Anfrage und State-Mutation laufen parallel, damit das Event nicht durch Storage-Latenz verzögert wird.",
+        "Post-Screenshots erfassen das Ergebnis nach Submit oder Button-Klick (Fallback für SPAs ohne natives Submit-Event).",
+        "Der DOM-Snapshot ist bereinigt und maskiert, bevor er im Bundle landet.",
+        "Audio landet als Base64 im Bundle und wird im Studio später als separate `audio.webm` gespeichert."
+      ],
+      "flow": [
+        {
+          "title": "Pre-Capture",
+          "detail": "`pointerdown`/`keydown` senden `PRE_CAPTURE_SCREENSHOT`; der Service Worker hält den Screenshot kurz in `preCaptureSlot` vor."
+        },
+        {
+          "title": "Event mit Vorher-Screenshot",
+          "detail": "`RECORD_DOM_EVENT` berechnet `timestampMs` relativ zum Aufnahmestart und hängt den Screenshot an das Event."
+        },
+        {
+          "title": "Post-Capture & JS-Fehler",
+          "detail": "Nach Submit/Button-Klick wird ein zweiter Screenshot geplant; JS-Fehler kommen als eigene `js-error`-Events mit Stacktrace hinzu (maximal 50 pro Session)."
+        },
+        {
+          "title": "Bundle versiegeln",
+          "detail": "`handleStopRecording()` baut das Bundle, hält es in `inMemoryLastBundle`, versucht `lastFullBundle` zu speichern und öffnet den Review-Tab."
+        }
+      ],
+      "code": [
+        {
+          "path": "extension/background.js",
+          "language": "js",
+          "lines": "1476-1486",
+          "snippet": "    const tabId = sender?.tab?.id ?? null;\n    const windowId = sender?.tab?.windowId ?? null;\n    // Start or claim screenshot immediately BEFORE waiting on chrome.storage.local\n    const screenshotPromise = resolveScreenshotPromiseForEvent(payload.eventType, tabId, windowId);\n\n    const mutatePromise = mutateState((state) => {\n      if (state.status !== \"recording\") return state;\n      const timestampMs = Math.max(\n        0,\n        (payload.clientEpochMs || Date.now()) - (state.startedAtEpochMs || Date.now())\n      );",
+          "note": "Die Reihenfolge ist entscheidend: Der Screenshot wird angestoßen, bevor die asynchrone State-Mutation beginnt."
+        }
+      ],
+      "sources": [
+        {
+          "path": "extension/background.js",
+          "label": "Screenshot-Handling, RECORD_DOM_EVENT und Stop-Logik",
+          "lines": "144-160, 365-445, 596-680, 1435-1530"
+        },
+        {
+          "path": "extension/content.js",
+          "label": "Sanitisierter DOM-Snapshot",
+          "lines": "398-477"
+        },
+        {
+          "path": "extension/page-error-monitor.js",
+          "label": "MAIN-World-Fehlererfassung und Deduplizierung",
+          "lines": "53-154"
+        },
+        {
+          "path": "src/shared/types.ts",
+          "label": "Datenmodell von SessionBundle und RecordedEvent",
+          "lines": "46-95"
+        }
+      ],
+      "checkpoints": [
+        "Du kannst erklären, warum der Screenshot-Aufruf vor der State-Mutation startet.",
+        "Du kannst drei sensible Feldtypen nennen, die der DOM-Snapshot maskiert.",
+        "Du weißt, wo das vollständige Bundle beim Stoppen gehalten wird, falls `chrome.storage.local` an seine Quota stößt."
+      ]
+    },
+    {
+      "id": "review-und-exporte",
+      "title": "Review-Tab: prüfen, maskieren, exportieren",
+      "goal": "Die zentrale Review-Oberfläche und ihre Ausgabewege einordnen.",
+      "summary": "Beim Stoppen öffnet `openOrFocusReviewTab(bundle)` den Review-Tab und übergibt das Bundle. `review.js` lädt beim Start über `init()` den letzten Bundle (`GET_LAST_BUNDLE`) und den Replay-Zustand (`GET_REPLAY_STATE`), ruft `loadBundleIntoUi()` auf und rendert Timeline, Screenshot-Inspektor, Audioleiste und Testcode-Vorschau. Die Vorschau und alle Exporte kommen aus `extension/generator.js`, das als ES-Modul direkt im Browser läuft.\n\nIm Screenshot-Inspektor lassen sich Maskierungs- und Markierungsboxen zeichnen. Offene Masken müssen vor jedem Export dauerhaft ins Bild übernommen werden (`ensureNoPendingMasksBeforeExport()`). Zu den Exporten gehören der generierte Playwright-Test, ein Bug-Report als Markdown, der sanitisierte DOM-Snapshot, `session.json`, Audio und eine eigenständige Review-HTML (`generateStandaloneReviewHtml`), die den Bundle, Testcode, Bug-Report und Replay-Zustand einbettet. Dieselbe Review-HTML kann über den Datei-Dialog wieder geladen werden.\n\nWichtig für Änderungen: Die Extension nutzt `extension/generator.js`, das Web-Studio dagegen `src/shared/generator.ts`. Beide enthalten eigene Implementierungen der Testgenerierung. Wenn du Locator-Regeln, Assertions oder neue Ausgabeformate anpasst, prüfe beide Dateien.",
+      "points": [
+        "Der Review-Tab ist der zentrale Ort für Prüfung, Maskierung, Replay und Exporte.",
+        "`loadBundleIntoUi()` wählt bei Watch-Bundles automatisch den passenden Fehler- oder Puffer-Schritt vor.",
+        "Masken werden in die Screenshot-Data-URLs eingebrannt, bevor Exporte entstehen.",
+        "Der Standalone-HTML-Export ist ein vollständiges, offline nutzbares Review-Dokument."
+      ],
+      "flow": [
+        {
+          "title": "Review-Tab öffnen",
+          "detail": "`STOP_RECORDING` mit `openReviewTab: true` oder ein Watch-Vorfall rufen `openOrFocusReviewTab(bundle)` auf."
+        },
+        {
+          "title": "Bundle laden",
+          "detail": "`init()` fragt Replay-State und letzten Bundle ab und übergibt ihn an `loadBundleIntoUi()`."
+        },
+        {
+          "title": "UI aufbauen",
+          "detail": "`renderTimeline()`, `renderInspector()` und `renderCodePreview()` zeigen Events, Screenshots, Testcode und Replay-Steuerung."
+        },
+        {
+          "title": "Exportieren",
+          "detail": "Masken werden geprüft/angewendet, dann stehen Testdatei, Bug-Report, DOM-Snapshot, JSON und Standalone-HTML zum Download oder Kopieren bereit."
+        }
+      ],
+      "code": [
+        {
+          "path": "extension/review.js",
+          "language": "js",
+          "lines": "1816-1827",
+          "snippet": "async function init() {\n  try {\n    const [replayRes, bundleRes] = await Promise.all([\n      sendBackgroundMessage({ type: \"GET_REPLAY_STATE\" }),\n      sendBackgroundMessage({ type: \"GET_LAST_BUNDLE\" }),\n    ]);\n\n    if (replayRes?.ok && replayRes.replayState) {\n      currentReplayState = replayRes.replayState;\n    }\n\n    loadBundleIntoUi(bundleRes?.ok ? bundleRes.bundle : null);",
+          "note": "Der Review-Tab hat keinen eigenen Serverzustand: Er fragt den Service Worker nach dem aktuell gepufferten Bundle."
+        }
+      ],
+      "sources": [
+        {
+          "path": "extension/review.js",
+          "label": "Generator-Import, Bundle-Laden und Export-Handler",
+          "lines": "1-7, 892-951, 1637-1701, 1768-1833"
+        },
+        {
+          "path": "extension/generator.js",
+          "label": "Testcode-, Bug-Report- und Standalone-HTML-Generator",
+          "lines": "91-102, 190-225, 319-358"
+        },
+        {
+          "path": "extension/background.js",
+          "label": "openOrFocusReviewTab",
+          "lines": "1208-1228"
+        },
+        {
+          "path": "src/shared/types.ts",
+          "label": "CaptureSource und SessionBundle-Felder",
+          "lines": "80-95"
+        }
+      ],
+      "checkpoints": [
+        "Du weißt, warum offene Masken einen Export blockieren und wo diese Prüfung passiert.",
+        "Du kannst die drei wichtigsten Exporte des Review-Tabs benennen.",
+        "Du kannst erklären, warum Änderungen an der Testgenerierung sowohl `extension/generator.js` als auch `src/shared/generator.ts` betreffen können."
+      ]
+    },
+    {
+      "id": "url-monitoring",
+      "title": "URL-Monitoring, Ringpuffer und automatische Fehler-Sicherung",
+      "goal": "Nachvollziehen, wie die Extension auf überwachten Seiten ohne aktive Aufnahme die letzten drei Schritte und JS-Fehler festhält.",
+      "summary": "Die Watchlist-Konfiguration liegt in `chrome.storage.local` und besteht aus `enabled`, `showInPageToast` und Regeln mit Wildcard-Mustern. `watchlist-matcher.js` normalisiert Eingaben (aus `localhost:3000` wird `http://localhost:3000/*`) und wandelt sie in reguläre Ausdrücke um; `findMatchingWatchRule()` liefert die erste aktive passende Regel. Ist eine Seite überwacht und läuft keine manuelle Aufnahme, puffert der Service Worker pro Tab die letzten drei Schritte (`MAX_WATCH_BUFFER_STEPS = 3`) inklusive Screenshots und zeigt am Badge `MON` beziehungsweise `M:1`–`M:3`.\n\nParallel beobachtet `page-error-monitor.js` im MAIN-World JavaScript-Fehler. Der Content Script schaltet die Erfassung über `SET_JS_ERROR_CAPTURE` frei, solange eine Aufnahme läuft oder die Seite überwacht wird. Meldet der Monitor einen Fehler, ergänzt der Service Worker den Vorfall um die vorherigen Ringpuffer-Schritte, einen DOM-Snapshot und einen Post-Screenshot und speichert ihn in `watchIncidents` (maximal sechs, mit Quota-Fallback). In der Seite zeigt der Content Script ein Shadow-DOM-Overlay; aus dem Popup öffnen „In Review öffnen“ oder ein Auto-Vorfall den Review-Tab mit `captureSource: \"watch-auto\"` bzw. `\"watch-buffer\"`.",
+      "points": [
+        "Überwachte Seiten werden auch ohne Klick auf „Aufnahme starten“ unterstützt; die manuelle Aufnahme hat Vorrang.",
+        "Der Ringpuffer ist auf drei Schritte pro Tab begrenzt und liegt im Speicher des Service Workers (`watchTabBuffers`).",
+        "Beim Öffnen des Ringpuffers wird der aktuelle DOM-Snapshot über `CAPTURE_DOM_SNAPSHOT` nachgeladen.",
+        "Der MAIN-World-Monitor dedupliziert Fehler innerhalb von 1200 ms und kürzt lange Nachrichten/Stacktraces."
+      ],
+      "flow": [
+        {
+          "title": "Regel matchen",
+          "detail": "Der Content Script prüft per `findMatchingWatchRule()`, ob die aktuelle URL zu einer aktiven Watchlist-Regel passt."
+        },
+        {
+          "title": "Schritte puffern",
+          "detail": "`WATCH_PRE_CAPTURE` und `WATCH_BUFFER_EVENT` legen Events mit Screenshots in `watchTabBuffers` ab und aktualisieren das Badge."
+        },
+        {
+          "title": "Fehler erkennen",
+          "detail": "`page-error-monitor.js` sendet `PAGE_JS_ERROR` an den Content Script; dieser leitet `WATCH_JS_ERROR` an den Service Worker weiter."
+        },
+        {
+          "title": "Vorfall bilden und öffnen",
+          "detail": "Der Service Worker friert die letzten drei Schritte plus Fehler-Event, Snapshot und Post-Screenshot als Incident ein und öffnet ihn im Review-Tab."
+        }
+      ],
+      "code": [
+        {
+          "path": "extension/watchlist-matcher.js",
+          "language": "js",
+          "lines": "23-35",
+          "snippet": "    // Ensure bare origin like http://localhost:3000 becomes http://localhost:3000/*\n    const withoutScheme = candidate.replace(/^(\\*|https?):\\/\\//i, \"\");\n    if (!withoutScheme || /\\s/.test(withoutScheme)) {\n      return \"\";\n    }\n\n    if (!withoutScheme.includes(\"/\") && !withoutScheme.endsWith(\"*\")) {\n      candidate = `${candidate}/*`;\n    } else if (candidate.endsWith(\"/\") && !candidate.endsWith(\"*\")) {\n      candidate = `${candidate}*`;\n    }\n\n    return candidate;",
+          "note": "Die Normalisierung sorgt dafür, dass Domain-Eingaben und Pfad-Präfixe als Wildcard-Muster funktionieren."
+        }
+      ],
+      "sources": [
+        {
+          "path": "extension/watchlist-matcher.js",
+          "label": "Muster normalisieren und Regeln matchen",
+          "lines": "10-91"
+        },
+        {
+          "path": "extension/background.js",
+          "label": "Watch-Konfiguration, Ringpuffer und Incident-Öffnung",
+          "lines": "163-226, 1713-1847, 1849-1988"
+        },
+        {
+          "path": "extension/content.js",
+          "label": "Watch-Toast und JS-Fehler-Brücke",
+          "lines": "57-103, 513-560"
+        },
+        {
+          "path": "extension/page-error-monitor.js",
+          "label": "MAIN-World-Monitor für Fehler und Rejections",
+          "lines": "53-154"
+        },
+        {
+          "path": "extension/popup.js",
+          "label": "Watchlist-UI und „In Review öffnen“",
+          "lines": "425-493, 661-679"
+        }
+      ],
+      "checkpoints": [
+        "Du kannst erklären, was das Badge `M:2` bedeutet.",
+        "Du weißt, wo der Ringpuffer gespeichert wird und warum er nach einem Neustart des Service Workers leer sein kann.",
+        "Du kannst den Weg eines JS-Fehlers vom MAIN-World bis in `watchIncidents` beschreiben."
+      ]
+    },
+    {
+      "id": "testgenerierung-und-web-studio",
+      "title": "Testcode-Generierung und das optionale Web-Studio",
+      "goal": "Verstehen, wie aus einer Session ausführbarer Testcode wird und welche Rolle das React/Express-Studio übernimmt.",
+      "summary": "`generateTestCode()` übersetzt die Event-Liste in Testschritte. Die Locator-Auswahl folgt einer festen Priorität: `data-testid`, `aria-label`, sichtbarer Text bei Buttons/Links, `placeholder`, stabile `id` (dynamisch wirkende IDs mit vier Ziffern oder UUID-Muster werden übersprungen), `name`, `innerText` und zuletzt der CSS-Selektor. Daraus entstehen Klicks, Eingaben, Selektierungen, Checks, Submit-Aufrufe, URL-Erwartungen sowie Kommentare und Assertions aus Notizen und Transkript.\n\nDas Studio nutzt `src/shared/generator.ts` und unterstützt zusätzlich `playwright-py` und `selenium-py`. `parseManualTranscript()` akzeptiert SRT/VTT-Blöcke, Zeitstempel-Zeilen und unstrukturierten Text, ordnet Segmente zeitlich Events zu und erkennt Erwartungssätze (`muss`, `soll`, `expect` usw.). `server.ts` bietet die passenden Routen: `POST /api/sessions` (Import/Ingest), `PUT /api/sessions/:id/transcript` (Transkript speichern), `POST /api/sessions/:id/generate` (Test nachgenerieren), `GET /api/sessions` und `/api/sessions/:id`, Audio-Streaming sowie `/api/extension.zip` und `/api/ipad-recorder.js`. Die React-App in `src/App.tsx` verbindet Session-Liste, Timeline, Inspektor und Code-Panel; `UploadView.tsx` liest eine lokale `session.json` und lädt sie per `POST /api/sessions` hoch.",
+      "points": [
+        "Der Studio-Workflow ist: Session importieren oder auswählen, Events/Transkript prüfen, Framework wählen, Test generieren und speichern.",
+        "`handleIngestSession()` schreibt die Session unter `recordings/<id>/session.json` und legt den Test unter `generated_tests/` ab.",
+        "Audio wird beim Speichern aus dem Bundle entfernt und als `audio.webm` separat abgelegt; `audioUrl` zeigt darauf.",
+        "Der Studio-Generator und `extension/generator.js` sind getrennte Implementierungen mit ähnlicher Locator-Logik."
+      ],
+      "flow": [
+        {
+          "title": "Session ins Studio bringen",
+          "detail": "Entweder lädt `UploadView.tsx` eine JSON-Datei hoch oder die Extension sendet `UPLOAD_LAST_SESSION` an `POST /api/generate-test`."
+        },
+        {
+          "title": "Transkript aufbereiten",
+          "detail": "`parseManualTranscript()` zerlegt Text in Segmente, erkennt Assertions und ordnet Segmente Events im Umkreis von acht Sekunden zu."
+        },
+        {
+          "title": "Testcode erzeugen",
+          "detail": "`generateTestCode()` baut den Code für das gewählte Framework; `server.ts` speichert Session und Testdatei."
+        },
+        {
+          "title": "Im Workbench prüfen",
+          "detail": "`App.tsx` zeigt Timeline, Event-Details, Transkript-Editor und CodeGeneratorPanel; `POST /api/sessions/:id/generate` speichert spätere Änderungen."
+        }
+      ],
+      "code": [
+        {
+          "path": "src/shared/generator.ts",
+          "language": "ts",
+          "lines": "192-205",
+          "snippet": "function getPlaywrightTsLocator(meta: ElementMeta): string {\n  if (meta.dataTestId) {\n    return `page.getByTestId('${escapeSingleQuote(meta.dataTestId)}')`;\n  }\n  if (meta.ariaLabel) {\n    return `page.getByLabel('${escapeSingleQuote(meta.ariaLabel)}')`;\n  }\n  if (\n    (meta.tagName === \"button\" || meta.role === \"button\") &&\n    meta.innerText &&\n    meta.innerText.length <= 60\n  ) {\n    return `page.getByRole('button', { name: '${escapeSingleQuote(meta.innerText)}' })`;\n  }",
+          "note": "Die Priorität ist deterministisch: Test-IDs und ARIA-Labels schlagen fragile CSS-Selektoren."
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/generator.ts",
+          "label": "Transkript-Parsing, Locator-Auswahl und Framework-Generierung",
+          "lines": "57-170, 192-277, 348-454"
+        },
+        {
+          "path": "extension/generator.js",
+          "label": "Browser-seitiger Generator für Review und Exporte",
+          "lines": "91-102, 190-225, 319-358"
+        },
+        {
+          "path": "server.ts",
+          "label": "API-Routen für Ingest, Transkript, Generate und Extension-ZIP",
+          "lines": "155-217, 219-316"
+        },
+        {
+          "path": "src/components/UploadView.tsx",
+          "label": "JSON-Datei lesen und als Session hochladen",
+          "lines": "34-88"
+        },
+        {
+          "path": "src/App.tsx",
+          "label": "React-Workbench und Datenfluss im Studio",
+          "lines": "18-64, 143-253, 273-442"
+        },
+        {
+          "path": "extension/background.js",
+          "label": "handleUploadLastSession an das Studio",
+          "lines": "688-725"
+        }
+      ],
+      "checkpoints": [
+        "Du kannst die Locator-Priorität in eigenen Worten wiedergeben.",
+        "Du weißt, welche drei Test-Frameworks der Studio-Generator unterstützt.",
+        "Du kannst den Weg einer hochgeladenen `session.json` bis zur gespeicherten Testdatei beschreiben."
+      ]
+    }
+  ],
+  "references": [
+    {
+      "title": "README",
+      "path": "README.md",
+      "note": "Projektüberblick, Funktionsliste, Installations- und Startbefehle"
+    },
+    {
+      "title": "Extension-Manifest",
+      "path": "extension/manifest.json",
+      "note": "Berechtigungen, Service Worker und Content-Script-Registrierung"
+    },
+    {
+      "title": "Review-Oberfläche",
+      "path": "extension/review.html",
+      "note": "Markup des Review-Tabs mit Timeline, Inspektor und Export-Aktionen"
+    },
+    {
+      "title": "Express-Server",
+      "path": "server.ts",
+      "note": "Alle API-Routen, Persistenz und Auslieferung von Extension/SPA"
+    },
+    {
+      "title": "Gemeinsames Datenmodell",
+      "path": "src/shared/types.ts",
+      "note": "Typen für SessionBundle, RecordedEvent, DOM-Snapshot und Transkript"
+    },
+    {
+      "title": "Archify-Architekturdiagramm",
+      "path": ".archify/architecture-recordandplay-20261217-121419/recordandplay-architecture.html",
+      "note": "Lokal generiertes Architekturdiagramm (nicht versioniert)"
+    },
+    {
+      "title": "Archify-Sequenzdiagramm",
+      "path": ".archify/sequence-aufnahme-review-20261217-121939/aufnahme-review.html",
+      "note": "Lokal generiertes Sequenzdiagramm zu Aufnahme und Review (nicht versioniert)"
+    }
+  ]
+}

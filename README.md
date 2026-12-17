@@ -36,9 +36,11 @@ Dieses Projekt kombiniert eine **serverlose Chrome Extension (Manifest V3)** zur
 
 ---
 
-## Architektur & Abläufe (Archify-Diagramme)
+## Architektur, Abläufe & Walkthrough
 
-Drei eigenständige, interaktive HTML-Diagramme geben einen schnellen Überblick über Aufbau und Abläufe von RecordAndPlay. Sie werden über GitHub Pages direkt im Browser angezeigt.
+Drei eigenständige, interaktive Archify-Diagramme und ein geführter HTML-Walkthrough geben einen schnellen Überblick über Aufbau und Abläufe von RecordAndPlay. Alle Seiten werden über GitHub Pages direkt im Browser angezeigt.
+
+### Archify-Diagramme
 
 | Diagramm | Inhalt | Link |
 | --- | --- | --- |
@@ -46,7 +48,11 @@ Drei eigenständige, interaktive HTML-Diagramme geben einen schnellen Überblick
 | **Sequenz „Aufnahme → Review“** | Nachrichtenfluss vom Start im Popup über Content Script, Service Worker und optionale Audioaufnahme bis zum geladenen Review-Tab. | [Sequenz öffnen](https://gpbollbach.github.io/RecordAndPlay/archify/sequence-aufnahme-review.html) |
 | **Workflow „Aufnehmen/Monitoren → Ticket-Anhang“** | Nutzerperspektive mit Screens und Aktionen: manuelle Aufnahme oder URL-Monitoring, Review und HTML-Export bis zum manuellen Anhängen im Ticketsystem. | [Workflow öffnen](https://gpbollbach.github.io/RecordAndPlay/archify/workflow-aufnahme-ticket.html) |
 
-Gesamtübersicht: [Architektur & Abläufe auf GitHub Pages](https://gpbollbach.github.io/RecordAndPlay/)
+### Geführter Walkthrough
+
+[**RecordAndPlay verstehen**](https://gpbollbach.github.io/RecordAndPlay/walkthroughs/onboarding.html) führt in sechs Schritten vom Popup über Content Script und Service Worker bis zu Review-Tab, URL-Monitoring und Testgenerierung. Jeder Schritt enthält echte Code-Auszüge mit Zeilenangaben, Quellenverweise und Checkpoints. Die Quelldaten liegen unter [`walkthroughs/onboarding/walkthrough.json`](walkthroughs/onboarding/walkthrough.json).
+
+Gesamtübersicht: [Architektur, Abläufe & Walkthrough auf GitHub Pages](https://gpbollbach.github.io/RecordAndPlay/)
 
 ---
 

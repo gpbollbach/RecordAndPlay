@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="generator" content="html-walkthrough skill v1">
+  <meta name="walkthrough-schema" content="1">
+  <title>RecordAndPlay verstehen — Ein geführter Rundgang durch Chrome Extension, Review-Flow, URL-Monitoring und Web-Studio</title>
+  <script>
+    (function () {
+      var theme = null;
+      try {
+        theme = localStorage.getItem('html-walkthrough-theme');
+      } catch (e) {}
+      if (theme !== 'light' && theme !== 'dark') {
+        try {
+          theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        } catch (e) {
+          theme = 'light';
+        }
+      }
+      document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --bg-elevated: #ffffff;
+      --bg-soft: #eef0f7;
+      --bg-code: #141821;
+      --text: #171a21;
+      --text-soft: #4b5565;
+      --text-faint: #6b7485;
+      --border: #dfe3ec;
+      --border-strong: #c5cbd8;
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --accent-soft: rgba(79, 70, 229, 0.09);
+      --accent-border: rgba(79, 70, 229, 0.28);
+      --code-text: #e6e9f2;
+      --code-muted: #9aa4ba;
+      --code-border: #262c39;
+      --success: #15803d;
+      --success-soft: rgba(21, 128, 61, 0.1);
+      --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 12px 32px -20px rgba(16, 24, 40, 0.22);
+      --radius: 14px;
+      --radius-sm: 9px;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+    html[data-theme="dark"] {
+      --bg: #0b0d13;
+      --bg-elevated: #121620;
+      --bg-soft: #181d2a;
+      --bg-code: #0a0c12;
+      --text: #eef1f8;
+      --text-soft: #b4bccd;
+      --text-faint: #8590a6;
+      --border: #242b3a;
+      --border-strong: #343d51;
+      --accent: #8b87ff;
+      --accent-hover: #a5a1ff;
+      --accent-soft: rgba(139, 135, 255, 0.12);
+      --accent-border: rgba(139, 135, 255, 0.35);
+      --code-text: #e6e9f2;
+      --code-muted: #8b96ad;
+      --code-border: #222938;
+      --success: #4ade80;
+      --success-soft: rgba(74, 222, 128, 0.1);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 18px 44px -24px rgba(0, 0, 0, 0.65);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre { font-family: var(--mono); }
+    .inline-code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      color: var(--text);
+      overflow-wrap: anywhere;
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      height: 60px;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      color: inherit;
+      text-decoration: none;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      flex: none;
+      border-radius: 9px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+    }
+    .brand-mark svg { width: 17px; height: 17px; display: block; }
+    .brand-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+    .brand-project {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-faint);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .brand-title {
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-soft);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .icon-btn:hover { background: var(--bg-soft); color: var(--text); border-color: var(--border-strong); }
+    .icon-btn svg { width: 16px; height: 16px; display: block; }
+    .icon-btn .icon-moon { display: none; }
+    html[data-theme="dark"] .icon-btn .icon-sun { display: none; }
+    html[data-theme="dark"] .icon-btn .icon-moon { display: block; }
+    .progress {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      background: transparent;
+    }
+    .progress span {
+      display: block;
+      height: 100%;
+      width: 100%;
+      background: var(--accent);
+      transform: scaleX(0);
+      transform-origin: 0 50%;
+      transition: transform 0.08s linear;
+    }
+    .shell {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 30px 24px 72px;
+      display: grid;
+      grid-template-columns: 248px minmax(0, 1fr);
+      gap: 32px;
+    }
+    .sidebar {
+      position: sticky;
+      top: 84px;
+      align-self: start;
+      max-height: calc(100vh - 108px);
+      overflow: auto;
+      padding: 2px 4px 8px 0;
+    }
+    .sidebar-title {
+      margin: 0 0 10px 10px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--text-faint);
+    }
+    .toc { display: flex; flex-direction: column; gap: 2px; }
+    .toc-link {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      color: var(--text-soft);
+      font-size: 12.5px;
+      line-height: 1.4;
+      border-left: 2px solid transparent;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .toc-link:hover { background: var(--bg-soft); color: var(--text); text-decoration: none; }
+    .toc-link.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .toc-link .toc-num {
+      flex: none;
+      width: 18px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text-faint);
+    }
+    .toc-link.active .toc-num { color: var(--accent); }
+    .toc-link.done::after {
+      content: "✓";
+      margin-left: auto;
+      flex: none;
+      color: var(--success);
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .toc-sep { height: 1px; background: var(--border); margin: 8px 6px; }
+    .main { min-width: 0; }
+    .hero {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 30px 32px;
+      margin-bottom: 22px;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 4px;
+      background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 35%, transparent));
+    }
+    .eyebrow {
+      margin: 0 0 8px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .hero h1 {
+      margin: 0;
+      font-size: clamp(24px, 3vw, 34px);
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+      font-weight: 750;
+      color: var(--text);
+    }
+    .subtitle {
+      margin: 10px 0 0;
+      font-size: 16px;
+      line-height: 1.5;
+      color: var(--text-soft);
+    }
+    .hero-summary {
+      margin: 16px 0 0;
+      font-size: 14.5px;
+      color: var(--text-soft);
+      max-width: 76ch;
+    }
+    .hero-summary p { margin: 0 0 10px; }
+    .hero-summary p:last-child { margin-bottom: 0; }
+    .meta-chips { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 7px; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-soft);
+      color: var(--text-soft);
+      font-size: 11px;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .chip code {
+      font-size: 10.5px;
+      color: var(--text);
+      background: transparent;
+      padding: 0;
+    }
+    .section-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 26px 28px;
+      margin-bottom: 20px;
+      scroll-margin-top: 86px;
+    }
+    .section-heading {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 0 0 16px;
+    }
+    .section-heading h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }
+    .overview-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 18px 26px;
+    }
+    .overview-block h3 {
+      margin: 0 0 5px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-faint);
+    }
+    .overview-block p { margin: 0; color: var(--text-soft); font-size: 14px; }
+    .content-list { margin: 0; padding-left: 18px; color: var(--text-soft); font-size: 13.5px; display: grid; gap: 4px; }
+    .content-list li::marker { color: var(--accent); }
+    .overview-wide { grid-column: 1 / -1; }
+    .key-areas { display: grid; gap: 7px; }
+    .key-area {
+      display: grid;
+      grid-template-columns: minmax(120px, 0.8fr) minmax(0, 1.6fr) minmax(0, 1.4fr);
+      gap: 12px;
+      align-items: baseline;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-soft);
+      font-size: 12.5px;
+    }
+    .key-area strong { color: var(--text); font-weight: 600; }
+    .path {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text);
+      background: color-mix(in srgb, var(--bg-elevated) 65%, transparent);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 5px;
+      overflow-wrap: anywhere;
+    }
+    .key-area .note { color: var(--text-faint); }
+    .step-section { scroll-margin-top: 86px; }
+    .step-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 13px;
+      margin-bottom: 16px;
+    }
+    .step-number {
+      flex: none;
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .step-section.step-done .step-number { background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 35%, transparent); color: var(--success); }
+    .step-head-text { min-width: 0; flex: 1; }
+    .step-kicker {
+      margin: 0 0 2px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--text-faint);
+    }
+    .step-head h2 {
+      margin: 0;
+      font-size: 21px;
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+      font-weight: 720;
+      color: var(--text);
+    }
+    .goal {
+      margin: 0 0 16px;
+      padding: 11px 14px;
+      border-left: 3px solid var(--accent);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      background: var(--accent-soft);
+      color: var(--text);
+      font-size: 13.5px;
+    }
+    .goal strong { display: block; margin-bottom: 2px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+    .step-summary { margin: 0 0 14px; color: var(--text-soft); font-size: 14.5px; }
+    .step-summary p { margin: 0 0 10px; }
+    .step-summary p:last-child { margin-bottom: 0; }
+    .block { margin-top: 18px; }
+    .block-title {
+      margin: 0 0 8px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-faint);
+    }
+    .flow { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; counter-reset: flow; }
+    .flow li {
+      counter-increment: flow;
+      display: grid;
+      grid-template-columns: 26px minmax(0, 1fr);
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-soft);
+    }
+    .flow li::before {
+      content: counter(flow);
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+    .flow li strong { display: block; font-size: 13px; color: var(--text); margin-bottom: 1px; }
+    .flow li span { display: block; font-size: 12.5px; color: var(--text-soft); }
+    .code-card {
+      margin: 0 0 12px;
+      border: 1px solid var(--code-border);
+      border-radius: 10px;
+      background: var(--bg-code);
+      overflow: hidden;
+    }
+    .code-card:last-child { margin-bottom: 0; }
+    .code-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px 8px 13px;
+      border-bottom: 1px solid var(--code-border);
+      background: color-mix(in srgb, var(--code-border) 35%, transparent);
+      color: var(--code-muted);
+      font-size: 11px;
+    }
+    .code-path {
+      font-family: var(--mono);
+      color: var(--code-text);
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+      flex: 1;
+    }
+    .code-lines { font-family: var(--mono); font-size: 10.5px; white-space: nowrap; }
+    .code-lang {
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--code-border);
+      color: var(--code-muted);
+      white-space: nowrap;
+    }
+    .copy-btn {
+      flex: none;
+      border: 1px solid var(--code-border);
+      background: transparent;
+      color: var(--code-muted);
+      border-radius: 6px;
+      padding: 3px 7px;
+      font: inherit;
+      font-size: 10px;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+    .copy-btn:hover { color: var(--code-text); border-color: var(--code-muted); background: rgba(255, 255, 255, 0.05); }
+    .copy-btn.copied { color: #86efac; border-color: rgba(134, 239, 172, 0.4); }
+    .code-card pre {
+      margin: 0;
+      padding: 13px 14px;
+      overflow: auto;
+      max-height: 440px;
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--code-text);
+      tab-size: 2;
+    }
+    .code-card code { white-space: pre; }
+    .code-note {
+      margin: 0;
+      padding: 8px 13px;
+      border-top: 1px solid var(--code-border);
+      color: var(--code-muted);
+      font-size: 11.5px;
+      background: color-mix(in srgb, var(--code-border) 22%, transparent);
+    }
+    .sources { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .source {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 7px;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-soft);
+      font-size: 12px;
+    }
+    .source .label { color: var(--text-soft); }
+    .source .lines { color: var(--text-faint); font-family: var(--mono); font-size: 10.5px; }
+    .checkpoints { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+    .checkpoints label {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      color: var(--text-soft);
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .checkpoints label:hover { background: var(--bg-soft); }
+    .checkpoints input { margin: 3px 0 0; accent-color: var(--accent); }
+    .checkpoints input:checked + span { color: var(--text-faint); text-decoration: line-through; }
+    .references-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .reference {
+      display: grid;
+      grid-template-columns: minmax(140px, 0.9fr) minmax(0, 1.5fr);
+      gap: 6px 14px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-soft);
+      font-size: 12.5px;
+    }
+    .reference strong { color: var(--text); font-weight: 600; }
+    .reference .ref-note { grid-column: 1 / -1; color: var(--text-faint); font-size: 12px; }
+    .footer {
+      margin-top: 26px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      color: var(--text-faint);
+      font-size: 11px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      align-items: center;
+    }
+    .footer code { font-size: 10.5px; }
+    @media (max-width: 960px) {
+      .topbar-inner { padding: 0 16px; }
+      .shell { display: block; padding: 18px 14px 56px; }
+      .sidebar {
+        position: sticky;
+        top: 60px;
+        z-index: 20;
+        max-height: none;
+        margin: 0 -14px 16px;
+        padding: 8px 14px;
+        background: color-mix(in srgb, var(--bg) 92%, transparent);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--border);
+        overflow-x: auto;
+      }
+      .sidebar-title { display: none; }
+      .toc { flex-direction: row; gap: 5px; width: max-content; }
+      .toc-link {
+        white-space: nowrap;
+        border: 1px solid var(--border);
+        border-left-width: 1px;
+        border-radius: 999px;
+        padding: 5px 10px;
+        background: var(--bg-elevated);
+      }
+      .toc-link .toc-num { width: auto; }
+      .toc-link.done::after { margin-left: 2px; }
+      .toc-sep { display: none; }
+      .hero { padding: 22px 20px; }
+      .section-card { padding: 22px 18px; }
+      .overview-grid { grid-template-columns: 1fr; }
+      .key-area { grid-template-columns: 1fr; gap: 4px; }
+      .reference { grid-template-columns: 1fr; }
+    }
+    @media print {
+      .topbar { position: static; background: none; backdrop-filter: none; border: none; }
+      .progress, .topbar-actions, .sidebar, .copy-btn { display: none !important; }
+      body { background: #ffffff; color: #111111; font-size: 11pt; }
+      .shell { display: block; max-width: none; padding: 0; }
+      .hero, .section-card { box-shadow: none; border: 1px solid #cfcfcf; break-inside: avoid; page-break-inside: avoid; }
+      .code-card { background: #f5f5f5; border-color: #cfcfcf; }
+      .code-head { background: #ececec; }
+      .code-path, .code-card pre { color: #111111; }
+      .code-lang, .code-lines, .copy-btn { display: none; }
+      html[data-theme="dark"] {
+        --bg: #ffffff; --bg-elevated: #ffffff; --bg-soft: #f5f5f5; --bg-code: #f5f5f5;
+        --text: #111111; --text-soft: #333333; --text-faint: #555555; --border: #cfcfcf; --border-strong: #aaaaaa;
+        --accent: #3730a3; --accent-soft: #eef0ff; --code-text: #111111; --code-muted: #333333; --code-border: #cfcfcf;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 18V6l7 4 7-4v12l-7-4-7 4z"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-project">RecordAndPlay</span>
+          <span class="brand-title">RecordAndPlay verstehen</span>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Farbschema wechseln" title="Farbschema wechseln">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="progress" aria-hidden="true"><span id="progress-bar"></span></div>
+  </header>
+
+  <div class="shell" id="top">
+    <aside class="sidebar" aria-label="Inhalt">
+      <p class="sidebar-title">Inhalt</p>
+      <nav class="toc" id="toc" aria-label="Inhalt">
+        <a class="toc-link" href="#overview" data-toc="overview"><span class="toc-num">00</span><span>Überblick</span></a>
+        <a class="toc-link" href="#step-projektaufbau"><span class="toc-num">01</span><span>Projektaufbau und zwei Betriebsarten verstehen</span></a>
+        <a class="toc-link" href="#step-aufnahme-starten"><span class="toc-num">02</span><span>Aufnahme starten: vom Popup in den Content-Script-Listener</span></a>
+        <a class="toc-link" href="#step-session-bundle-und-datenschutz"><span class="toc-num">03</span><span>Screenshots, Maskierung und das Session-Bundle</span></a>
+        <a class="toc-link" href="#step-review-und-exporte"><span class="toc-num">04</span><span>Review-Tab: prüfen, maskieren, exportieren</span></a>
+        <a class="toc-link" href="#step-url-monitoring"><span class="toc-num">05</span><span>URL-Monitoring, Ringpuffer und automatische Fehler-Sicherung</span></a>
+        <a class="toc-link" href="#step-testgenerierung-und-web-studio"><span class="toc-num">06</span><span>Testcode-Generierung und das optionale Web-Studio</span></a>
+        <div class="toc-sep" role="presentation"></div>
+        <a class="toc-link" href="#references"><span class="toc-num">&#8599;</span><span>Referenzen</span></a>
+      </nav>
+    </aside>
+
+    <main class="main" id="main">
+      <section class="hero" id="overview-hero">
+  <p class="eyebrow">Walkthrough &middot; RecordAndPlay</p>
+  <h1>RecordAndPlay verstehen</h1>
+  <p class="subtitle">Ein geführter Rundgang durch Chrome Extension, Review-Flow, URL-Monitoring und Web-Studio</p>
+  <div class="hero-summary"><p>RecordAndPlay zeichnet Browser-Walkthroughs auf – als serverlose Chrome Extension (Manifest V3) mit lokalem Review-Tab, optionalem Live-Replay, URL-Monitoring und Testcode-Export. Parallel dazu steht ein optionales Web-Studio aus React-Frontend und Express-Backend bereit, das Sessions importiert, auswertet und die Extension als ZIP ausliefert.</p><p>Dieser Walkthrough folgt dem Weg eines Klicks: vom Popup über Content Script und Service Worker bis zum Session-Bundle, Review-Tab und generierten Test. Danach weißt du, wo du für Änderungen an Aufnahme, Export, Watchlist oder Testgenerierung ansetzen musst.</p></div>
+  <div class="meta-chips"><span class="chip"><strong>Projekt:</strong> <code>RecordAndPlay</code></span><span class="chip">ca. 15 Min.</span><span class="chip">Stand: 2026-12-17T13:31:00Z</span><span class="chip">Revision <code>46feb5e</code></span></div>
+</section>
+
+      <section class="section-card" id="overview" aria-labelledby="overview-title">
+  <div class="section-heading"><h2 id="overview-title">Überblick</h2></div>
+  <div class="overview-grid">
+    <div class="overview-block"><h3>Zweck</h3><p>RecordAndPlay erfasst Klick- und Eingabeabläufe in Webseiten inklusive Screenshots, JS-Fehlern, DOM-Snapshots und optionalem Audio. Die Extension prüft und exportiert diese Aufnahmen lokal; das optionale Web-Studio importiert <code class="inline-code">session.json</code>-Bundles und generiert daraus automatisiert Testcode.</p></div>
+    <div class="overview-block"><h3>Zielgruppe</h3><p>Entwicklerinnen, Entwickler und QA, die das Projekt neu kennenlernen oder gezielt an Aufnahme, Datenschutzmaskierung, Review, Live-Replay, Watchlist oder Testgenerierung arbeiten wollen.</p></div>
+    <div class="overview-block"><h3>Voraussetzungen</h3><ul class="content-list"><li>Google Chrome zum Laden der entpackten Extension</li><li>Node.js und npm für das optionale Web-Studio</li><li>Grundverständnis von Chrome-Extensions (Manifest V3, Service Worker, Content Scripts) und React/Express</li></ul></div>
+    <div class="overview-block"><h3>Ziele</h3><ul class="content-list"><li>Die zwei Betriebsarten und ihre Einstiegspunkte unterscheiden</li><li>Eine Aufnahme vom Popup-Klick bis zum Session-Bundle nachvollziehen</li><li>Review-Tab, Exporte, Live-Replay und URL-Monitoring einordnen</li><li>Die Testgenerierung im Studio und die getrennte Generator-Datei der Extension wiederfinden</li></ul></div>
+    <div class="overview-block"><h3>Nichtziele</h3><ul class="content-list"><li>Vollständige Referenz aller UI-Texte und CSS-Klassen</li><li>Einzeltutorial für jede Exportfunktion des Review-Tabs</li><li>Sicherheitsaudit der Extension-Berechtigungen</li></ul></div>
+    <div class="overview-block overview-wide"><h3>Schlüsselbereiche</h3><div class="key-areas"><div class="key-area"><strong>Extension-Manifest</strong><span class="path">extension/manifest.json</span><span class="note">MV3, v1.4.2: Service Worker, Popup, Content Scripts und MAIN-World-Monitor</span></div><div class="key-area"><strong>Aufnahme &amp; Watchlist</strong><span class="path">extension/background.js</span><span class="note">Orchestrierung im Service Worker: State, Screenshots, Ringpuffer, Replay</span></div><div class="key-area"><strong>Seiten-Interaktion</strong><span class="path">extension/content.js</span><span class="note">DOM-Listener, Element-Metadaten, Passwort-Maskierung, DOM-Snapshot</span></div><div class="key-area"><strong>Review-Tab</strong><span class="path">extension/review.js</span><span class="note">Timeline, Screenshot-Inspektor, Masken, Replay-Steuerung, Exporte</span></div><div class="key-area"><strong>Browser-Generator</strong><span class="path">extension/generator.js</span><span class="note">Lokale Testcode-, Bug-Report- und Standalone-HTML-Erzeugung ohne Build</span></div><div class="key-area"><strong>Studio-Backend</strong><span class="path">server.ts</span><span class="note">Express-API, Session-Persistenz, Extension-ZIP, Vite/SPA-Auslieferung</span></div><div class="key-area"><strong>Geteilter Generator</strong><span class="path">src/shared/generator.ts</span><span class="note">Playwright TS/Python und Selenium plus Transkript-Parsing fürs Studio</span></div><div class="key-area"><strong>Studio-UI</strong><span class="path">src/App.tsx</span><span class="note">React-Workbench mit Session-Liste, Timeline, Inspektor und Code-Panel</span></div></div></div>
+  </div>
+</section>
+
+      <section class="section-card step-section" id="step-projektaufbau" data-step-id="projektaufbau">
+  <div class="step-head">
+    <div class="step-number" aria-hidden="true">01</div>
+    <div class="step-head-text">
+      <p class="step-kicker">Schritt 01</p>
+      <h2>Projektaufbau und zwei Betriebsarten verstehen</h2>
+    </div>
+  </div>
+  <div class="goal"><strong>Ziel</strong>Erkennen, welche Teile vollständig lokal im Browser laufen und wann das optionale Web-Studio ins Spiel kommt.</div>
+  <div class="step-summary"><p>Die Chrome Extension liegt komplett in <code class="inline-code">extension/</code> und benötigt keinen Server. Ihr Manifest registriert den Service Worker <code class="inline-code">background.js</code>, das Popup <code class="inline-code">popup.html</code> sowie zwei Content-Script-Einträge: <code class="inline-code">watchlist-matcher.js</code> und <code class="inline-code">content.js</code> starten bei <code class="inline-code">document_idle</code>, während <code class="inline-code">page-error-monitor.js</code> bereits bei <code class="inline-code">document_start</code> im <code class="inline-code">MAIN</code>-World-Kontext läuft, um JS-Fehler der Seite abzufangen.</p><p>Das optionale Web-Studio besteht aus <code class="inline-code">server.ts</code> und der React-App unter <code class="inline-code">src/</code>. Express startet auf <code class="inline-code">PORT</code> (Standard <code class="inline-code">3000</code>), bedient die REST-API und liefert im Entwicklungsmodus die React-App über Vite-Middleware aus; im Produktionsmodus (<code class="inline-code">NODE_ENV=production</code>) kommen die gebauten Dateien aus <code class="inline-code">dist/</code>.</p></div>
+  <div class="block"><p class="block-title">Kernpunkte</p><ul class="content-list"><li><code class="inline-code">extension/</code> ist ein eigenständiges MV3-Paket ohne Build-Schritt und ohne Backend-Zwang.</li><li><code class="inline-code">server.ts</code> ist zweigeteilt: API-Routen und Auslieferung des Extensions-ZIPs sowie die SPA-Auslieferung.</li><li><code class="inline-code">npm run dev</code> startet <code class="inline-code">tsx server.ts</code>; <code class="inline-code">npm run build</code> erzeugt das Vite-Bundle in <code class="inline-code">dist/</code>.</li><li>Beim ersten Start legt <code class="inline-code">seedDemoSessionIfEmpty()</code> eine Demo-Session in <code class="inline-code">recordings/demo_portal_login</code> an.</li></ul></div>
+  <div class="block"><p class="block-title">Ablauf</p><ol class="flow"><li><div><strong>Extension registrieren</strong><span>Chrome lädt <code class="inline-code">extension/</code> als entpackte Erweiterung; das Manifest aktiviert <code class="inline-code">background.js</code> als Service Worker.</span></div></li><li><div><strong>Seiten-Skripte injizieren</strong><span>Auf allen URLs laufen <code class="inline-code">watchlist-matcher.js</code> und <code class="inline-code">content.js</code> bei <code class="inline-code">document_idle</code>, <code class="inline-code">page-error-monitor.js</code> im MAIN-World bei <code class="inline-code">document_start</code>.</span></div></li><li><div><strong>Optional Studio starten</strong><span><code class="inline-code">npm run dev</code> startet Express mit Vite-Middleware; <code class="inline-code">server.ts</code> stellt API, Extension-ZIP und die React-Oberfläche auf Port <code class="inline-code">3000</code> bereit.</span></div></li><li><div><strong>Demo-Daten sicherstellen</strong><span><code class="inline-code">seedDemoSessionIfEmpty()</code> ruft <code class="inline-code">createSampleSession()</code> aus <code class="inline-code">server/sampleSession.ts</code> auf, falls noch keine Session in <code class="inline-code">recordings/</code> liegt.</span></div></li></ol></div>
+  <div class="block"><p class="block-title">Code</p>
+<div class="code-card">
+  <div class="code-head"><span class="code-path">extension/manifest.json</span><span class="code-lines">32-49</span><span class="code-lang">json</span><button class="copy-btn" type="button" data-copy-target="code-projektaufbau-1">Kopieren</button></div>
+  <pre><code id="code-projektaufbau-1">  &quot;background&quot;: {
+    &quot;service_worker&quot;: &quot;background.js&quot;
+  },
+  &quot;content_scripts&quot;: [
+    {
+      &quot;matches&quot;: [&quot;&lt;all_urls&gt;&quot;],
+      &quot;js&quot;: [&quot;watchlist-matcher.js&quot;, &quot;content.js&quot;],
+      &quot;run_at&quot;: &quot;document_idle&quot;,
+      &quot;all_frames&quot;: false
+    },
+    {
+      &quot;matches&quot;: [&quot;&lt;all_urls&gt;&quot;],
+      &quot;js&quot;: [&quot;page-error-monitor.js&quot;],
+      &quot;run_at&quot;: &quot;document_start&quot;,
+      &quot;world&quot;: &quot;MAIN&quot;,
+      &quot;all_frames&quot;: false
+    }
+  ]</code></pre>
+  <div class="code-note">Die drei Skripte haben klar getrennte Rollen: UI/Steuerung im Service Worker, Interaktion im Content Script, Fehlerbeobachtung im MAIN-World.</div>
+</div>
+  </div>
+  <div class="block"><p class="block-title">Quellen</p><ul class="sources"><li class="source"><span class="path">README.md</span><span class="label">Projektüberblick und zwei Betriebsarten</span><span class="lines">11-18</span></li><li class="source"><span class="path">extension/manifest.json</span><span class="label">Manifest, Berechtigungen und Skript-Registrierung</span><span class="lines">1-50</span></li><li class="source"><span class="path">package.json</span><span class="label">npm-Skripte und Abhängigkeiten</span><span class="lines">6-13</span></li><li class="source"><span class="path">server.ts</span><span class="label">Serverstart, API-Grundgerüst und Vite/Static-Auslieferung</span><span class="lines">110-130, 318-342</span></li></ul></div>
+  <div class="block"><p class="block-title">Checkpoints</p><ul class="checkpoints"><li><label><input type="checkbox" data-checkpoint="projektaufbau--1"><span>Du kannst erklären, warum die Extension auch ohne laufenden Server funktioniert.</span></label></li><li><label><input type="checkbox" data-checkpoint="projektaufbau--2"><span>Du weißt, welche zwei Content-Script-Dateien bei <code class="inline-code">document_idle</code> und welche im MAIN-World bei <code class="inline-code">document_start</code> starten.</span></label></li><li><label><input type="checkbox" data-checkpoint="projektaufbau--3"><span>Du kannst <code class="inline-code">npm run dev</code>, <code class="inline-code">npm run build</code> und <code class="inline-code">server.ts</code> der passenden Betriebsart zuordnen.</span></label></li></ul></div>
+</section>
+
+      <section class="section-card step-section" id="step-aufnahme-starten" data-step-id="aufnahme-starten">
+  <div class="step-head">
+    <div class="step-number" aria-hidden="true">02</div>
+    <div class="step-head-text">
+      <p class="step-kicker">Schritt 02</p>
+      <h2>Aufnahme starten: vom Popup in den Content-Script-Listener</h2>
+    </div>
+  </div>
+  <div class="goal"><strong>Ziel</strong>Den Weg vom Klick auf „Aufnahme starten“ bis zum ersten erfassten DOM-Event nachvollziehen.</div>
+  <div class="step-summary"><p>Im Popup sendet der Klick auf <code class="inline-code">startBtn</code> eine <code class="inline-code">START_RECORDING</code>-Nachricht mit den Optionen für Audio und JS-Fehler an den Service Worker. <code class="inline-code">handleStartRecording()</code> startet bei Bedarf das Offscreen-Dokument für das Mikrofon, erzeugt eine Session-ID im Format <code class="inline-code">rec_&lt;ISO-Zeitstempel&gt;</code>, setzt den Status auf <code class="inline-code">recording</code> und injiziert <code class="inline-code">page-error-monitor.js</code> sowie <code class="inline-code">content.js</code> vorsichtshalber in den aktiven Tab.</p><p>Der Content Script erfährt den Aufnahmestatus über <code class="inline-code">chrome.storage.onChanged</code> und registriert Capture-Listener auf <code class="inline-code">pointerdown</code>, <code class="inline-code">keydown</code>, <code class="inline-code">click</code>, <code class="inline-code">change</code> und <code class="inline-code">submit</code>. Passwortfelder werden bereits in <code class="inline-code">extractElementValue()</code> durch <code class="inline-code">***MASKED***</code> ersetzt, bevor das Event den Tab verlässt. <code class="inline-code">buildElementMeta()</code> sammelt die Locator-Kandidaten (<code class="inline-code">data-testid</code>, <code class="inline-code">aria-label</code>, Rolle, Platzhalter, ID, CSS-Selektor), aus denen später der Testcode entsteht.</p></div>
+  <div class="block"><p class="block-title">Kernpunkte</p><ul class="content-list"><li>Das Popup enthält keine Aufnahmelogik; es rendert nur den State und sendet Nachrichten an den Service Worker.</li><li><code class="inline-code">handleStartRecording()</code> ist idempotent: Läuft bereits eine Aufnahme, liefert sie den aktuellen State zurück.</li><li>Content-Script-Listener nutzen Capture-Phase (<code class="inline-code">true</code>), damit Events vor Anwendungs-Handlern gesehen werden.</li><li>Passwortwerte und Passwort-<code class="inline-code">outerHTML</code> werden schon bei der Erfassung maskiert.</li></ul></div>
+  <div class="block"><p class="block-title">Ablauf</p><ol class="flow"><li><div><strong>Popup sendet Start</strong><span><code class="inline-code">startBtn</code> in <code class="inline-code">extension/popup.js</code> ruft <code class="inline-code">chrome.runtime.sendMessage({ type: &quot;START_RECORDING&quot;, ... })</code> mit Audio- und Fehleroptionen auf.</span></div></li><li><div><strong>Service Worker richtet Aufnahme ein</strong><span><code class="inline-code">handleStartRecording()</code> startet optional das Offscreen-Dokument, setzt Session-ID, Startzeit und Status <code class="inline-code">recording</code> und injiziert die Skripte in den aktiven Tab.</span></div></li><li><div><strong>Content Script synchronisiert sich</strong><span><code class="inline-code">chrome.storage.onChanged</code> aktualisiert <code class="inline-code">isRecording</code>; der Content Script meldet per <code class="inline-code">window.postMessage</code> an den MAIN-World-Monitor, ob JS-Fehler erfasst werden sollen.</span></div></li><li><div><strong>Interaktion wird gemeldet</strong><span><code class="inline-code">pointerdown</code>/<code class="inline-code">keydown</code> senden <code class="inline-code">PRE_CAPTURE_SCREENSHOT</code>, <code class="inline-code">click</code>/<code class="inline-code">change</code>/<code class="inline-code">submit</code> senden <code class="inline-code">RECORD_DOM_EVENT</code> mit <code class="inline-code">ElementMeta</code> und maskiertem Wert.</span></div></li></ol></div>
+  <div class="block"><p class="block-title">Code</p>
+<div class="code-card">
+  <div class="code-head"><span class="code-path">extension/content.js</span><span class="code-lines">203-211</span><span class="code-lang">js</span><button class="copy-btn" type="button" data-copy-target="code-aufnahme-starten-1">Kopieren</button></div>
+  <pre><code id="code-aufnahme-starten-1">  function extractElementValue(el) {
+    if (el instanceof HTMLInputElement) {
+      if (isPasswordField(el)) return &quot;***MASKED***&quot;;
+      const type = (el.type || &quot;&quot;).toLowerCase();
+      if (type === &quot;checkbox&quot; || type === &quot;radio&quot;) {
+        return el.checked ? el.value || &quot;checked&quot; : &quot;unchecked&quot;;
+      }
+      return el.value ?? &quot;&quot;;
+    }</code></pre>
+  <div class="code-note">Die Maskierung passiert im Browser-Tab selbst – der Klartext eines Passworts wird nie an den Service Worker gesendet.</div>
+</div>
+  </div>
+  <div class="block"><p class="block-title">Quellen</p><ul class="sources"><li class="source"><span class="path">extension/popup.js</span><span class="label">Start-, Options- und Stop-Buttons</span><span class="lines">505-583</span></li><li class="source"><span class="path">extension/background.js</span><span class="label">handleStartRecording und Skript-Injektion</span><span class="lines">518-594</span></li><li class="source"><span class="path">extension/content.js</span><span class="label">State-Sync, Listener und Event-Versand</span><span class="lines">82-119, 203-250, 285-396</span></li><li class="source"><span class="path">extension/manifest.json</span><span class="label">Berechtigungen (scripting, storage, offscreen)</span><span class="lines">12-18</span></li></ul></div>
+  <div class="block"><p class="block-title">Checkpoints</p><ul class="checkpoints"><li><label><input type="checkbox" data-checkpoint="aufnahme-starten--1"><span>Du kannst den Nachrichtentyp nennen, mit dem das Popup die Aufnahme startet.</span></label></li><li><label><input type="checkbox" data-checkpoint="aufnahme-starten--2"><span>Du findest die Stelle, an der Passwortwerte maskiert werden, bevor sie den Tab verlassen.</span></label></li><li><label><input type="checkbox" data-checkpoint="aufnahme-starten--3"><span>Du kannst erklären, warum sowohl <code class="inline-code">pointerdown</code> als auch <code class="inline-code">click</code> behandelt werden.</span></label></li></ul></div>
+</section>
+
+      <section class="section-card step-section" id="step-session-bundle-und-datenschutz" data-step-id="session-bundle-und-datenschutz">
+  <div class="step-head">
+    <div class="step-number" aria-hidden="true">03</div>
+    <div class="step-head-text">
+      <p class="step-kicker">Schritt 03</p>
+      <h2>Screenshots, Maskierung und das Session-Bundle</h2>
+    </div>
+  </div>
+  <div class="goal"><strong>Ziel</strong>Verstehen, wie aus einzelnen Events ein vollständiges Session-Bundle wird und welche Schutzmaßnahmen vor dem Speichern greifen.</div>
+  <div class="step-summary"><p>Bei <code class="inline-code">RECORD_DOM_EVENT</code> reserviert der Service Worker sofort einen Screenshot (<code class="inline-code">resolveScreenshotPromiseForEvent</code>), bevor er auf <code class="inline-code">chrome.storage.local</code> wartet. So bleibt die Aufnahme auch bei langsamen Storage-Schreibvorgängen reaktionsschnell. Screenshots werden über <code class="inline-code">chrome.tabs.captureVisibleTab</code> ratenbegrenzt (<code class="inline-code">MIN_CAPTURE_INTERVAL_MS = 520</code>) erzeugt; bei Klicks auf Buttons und bei Submit-Events folgt rund 600 ms später ein Post-Screenshot für das Ergebnis.</p><p>Der MAIN-World-Monitor fängt <code class="inline-code">error</code>, <code class="inline-code">unhandledrejection</code> und <code class="inline-code">console.error</code> ab und schickt sie über <code class="inline-code">window.postMessage</code> an den Content Script, der sie als <code class="inline-code">RECORD_JS_ERROR</code> weiterleitet. Für DOM-Snapshots klont <code class="inline-code">captureSanitizedDomSnapshot()</code> das Dokument, entfernt das Extension-Overlay und maskiert sensible Felder (<code class="inline-code">type=&quot;password&quot;</code>, Passwort-Autocomplete, <code class="inline-code">cc-*</code>, <code class="inline-code">data-sensitive</code>/<code class="inline-code">data-mask</code>) mit <code class="inline-code">***MASKED***</code>; die Ausgabe wird bei 1,5 MB gekürzt.</p><p>Beim Stoppen wartet <code class="inline-code">handleStopRecording()</code> kurz auf laufende Screenshot-Aufgaben, beendet die Audioaufnahme und schnürt das <code class="inline-code">SessionBundle</code> aus <code class="inline-code">sessionId</code>, <code class="inline-code">startUrl</code>, <code class="inline-code">durationMs</code>, <code class="inline-code">audioBase64</code> und <code class="inline-code">events</code>. Der vollständige Bundle bleibt im Speicher des Service Workers; zusätzlich wird er – wenn die Storage-Quota es erlaubt – unter <code class="inline-code">lastFullBundle</code> gesichert. Danach öffnet der Service Worker den Review-Tab.</p></div>
+  <div class="block"><p class="block-title">Kernpunkte</p><ul class="content-list"><li>Screenshot-Anfrage und State-Mutation laufen parallel, damit das Event nicht durch Storage-Latenz verzögert wird.</li><li>Post-Screenshots erfassen das Ergebnis nach Submit oder Button-Klick (Fallback für SPAs ohne natives Submit-Event).</li><li>Der DOM-Snapshot ist bereinigt und maskiert, bevor er im Bundle landet.</li><li>Audio landet als Base64 im Bundle und wird im Studio später als separate <code class="inline-code">audio.webm</code> gespeichert.</li></ul></div>
+  <div class="block"><p class="block-title">Ablauf</p><ol class="flow"><li><div><strong>Pre-Capture</strong><span><code class="inline-code">pointerdown</code>/<code class="inline-code">keydown</code> senden <code class="inline-code">PRE_CAPTURE_SCREENSHOT</code>; der Service Worker hält den Screenshot kurz in <code class="inline-code">preCaptureSlot</code> vor.</span></div></li><li><div><strong>Event mit Vorher-Screenshot</strong><span><code class="inline-code">RECORD_DOM_EVENT</code> berechnet <code class="inline-code">timestampMs</code> relativ zum Aufnahmestart und hängt den Screenshot an das Event.</span></div></li><li><div><strong>Post-Capture &amp; JS-Fehler</strong><span>Nach Submit/Button-Klick wird ein zweiter Screenshot geplant; JS-Fehler kommen als eigene <code class="inline-code">js-error</code>-Events mit Stacktrace hinzu (maximal 50 pro Session).</span></div></li><li><div><strong>Bundle versiegeln</strong><span><code class="inline-code">handleStopRecording()</code> baut das Bundle, hält es in <code class="inline-code">inMemoryLastBundle</code>, versucht <code class="inline-code">lastFullBundle</code> zu speichern und öffnet den Review-Tab.</span></div></li></ol></div>
+  <div class="block"><p class="block-title">Code</p>
+<div class="code-card">
+  <div class="code-head"><span class="code-path">extension/background.js</span><span class="code-lines">1476-1486</span><span class="code-lang">js</span><button class="copy-btn" type="button" data-copy-target="code-session-bundle-und-datenschutz-1">Kopieren</button></div>
+  <pre><code id="code-session-bundle-und-datenschutz-1">    const tabId = sender?.tab?.id ?? null;
+    const windowId = sender?.tab?.windowId ?? null;
+    // Start or claim screenshot immediately BEFORE waiting on chrome.storage.local
+    const screenshotPromise = resolveScreenshotPromiseForEvent(payload.eventType, tabId, windowId);
+
+    const mutatePromise = mutateState((state) =&gt; {
+      if (state.status !== &quot;recording&quot;) return state;
+      const timestampMs = Math.max(
+        0,
+        (payload.clientEpochMs || Date.now()) - (state.startedAtEpochMs || Date.now())
+      );</code></pre>
+  <div class="code-note">Die Reihenfolge ist entscheidend: Der Screenshot wird angestoßen, bevor die asynchrone State-Mutation beginnt.</div>
+</div>
+  </div>
+  <div class="block"><p class="block-title">Quellen</p><ul class="sources"><li class="source"><span class="path">extension/background.js</span><span class="label">Screenshot-Handling, RECORD_DOM_EVENT und Stop-Logik</span><span class="lines">144-160, 365-445, 596-680, 1435-1530</span></li><li class="source"><span class="path">extension/content.js</span><span class="label">Sanitisierter DOM-Snapshot</span><span class="lines">398-477</span></li><li class="source"><span class="path">extension/page-error-monitor.js</span><span class="label">MAIN-World-Fehlererfassung und Deduplizierung</span><span class="lines">53-154</span></li><li class="source"><span class="path">src/shared/types.ts</span><span class="label">Datenmodell von SessionBundle und RecordedEvent</span><span class="lines">46-95</span></li></ul></div>
+  <div class="block"><p class="block-title">Checkpoints</p><ul class="checkpoints"><li><label><input type="checkbox" data-checkpoint="session-bundle-und-datenschutz--1"><span>Du kannst erklären, warum der Screenshot-Aufruf vor der State-Mutation startet.</span></label></li><li><label><input type="checkbox" data-checkpoint="session-bundle-und-datenschutz--2"><span>Du kannst drei sensible Feldtypen nennen, die der DOM-Snapshot maskiert.</span></label></li><li><label><input type="checkbox" data-checkpoint="session-bundle-und-datenschutz--3"><span>Du weißt, wo das vollständige Bundle beim Stoppen gehalten wird, falls <code class="inline-code">chrome.storage.local</code> an seine Quota stößt.</span></label></li></ul></div>
+</section>
+
+      <section class="section-card step-section" id="step-review-und-exporte" data-step-id="review-und-exporte">
+  <div class="step-head">
+    <div class="step-number" aria-hidden="true">04</div>
+    <div class="step-head-text">
+      <p class="step-kicker">Schritt 04</p>
+      <h2>Review-Tab: prüfen, maskieren, exportieren</h2>
+    </div>
+  </div>
+  <div class="goal"><strong>Ziel</strong>Die zentrale Review-Oberfläche und ihre Ausgabewege einordnen.</div>
+  <div class="step-summary"><p>Beim Stoppen öffnet <code class="inline-code">openOrFocusReviewTab(bundle)</code> den Review-Tab und übergibt das Bundle. <code class="inline-code">review.js</code> lädt beim Start über <code class="inline-code">init()</code> den letzten Bundle (<code class="inline-code">GET_LAST_BUNDLE</code>) und den Replay-Zustand (<code class="inline-code">GET_REPLAY_STATE</code>), ruft <code class="inline-code">loadBundleIntoUi()</code> auf und rendert Timeline, Screenshot-Inspektor, Audioleiste und Testcode-Vorschau. Die Vorschau und alle Exporte kommen aus <code class="inline-code">extension/generator.js</code>, das als ES-Modul direkt im Browser läuft.</p><p>Im Screenshot-Inspektor lassen sich Maskierungs- und Markierungsboxen zeichnen. Offene Masken müssen vor jedem Export dauerhaft ins Bild übernommen werden (<code class="inline-code">ensureNoPendingMasksBeforeExport()</code>). Zu den Exporten gehören der generierte Playwright-Test, ein Bug-Report als Markdown, der sanitisierte DOM-Snapshot, <code class="inline-code">session.json</code>, Audio und eine eigenständige Review-HTML (<code class="inline-code">generateStandaloneReviewHtml</code>), die den Bundle, Testcode, Bug-Report und Replay-Zustand einbettet. Dieselbe Review-HTML kann über den Datei-Dialog wieder geladen werden.</p><p>Wichtig für Änderungen: Die Extension nutzt <code class="inline-code">extension/generator.js</code>, das Web-Studio dagegen <code class="inline-code">src/shared/generator.ts</code>. Beide enthalten eigene Implementierungen der Testgenerierung. Wenn du Locator-Regeln, Assertions oder neue Ausgabeformate anpasst, prüfe beide Dateien.</p></div>
+  <div class="block"><p class="block-title">Kernpunkte</p><ul class="content-list"><li>Der Review-Tab ist der zentrale Ort für Prüfung, Maskierung, Replay und Exporte.</li><li><code class="inline-code">loadBundleIntoUi()</code> wählt bei Watch-Bundles automatisch den passenden Fehler- oder Puffer-Schritt vor.</li><li>Masken werden in die Screenshot-Data-URLs eingebrannt, bevor Exporte entstehen.</li><li>Der Standalone-HTML-Export ist ein vollständiges, offline nutzbares Review-Dokument.</li></ul></div>
+  <div class="block"><p class="block-title">Ablauf</p><ol class="flow"><li><div><strong>Review-Tab öffnen</strong><span><code class="inline-code">STOP_RECORDING</code> mit <code class="inline-code">openReviewTab: true</code> oder ein Watch-Vorfall rufen <code class="inline-code">openOrFocusReviewTab(bundle)</code> auf.</span></div></li><li><div><strong>Bundle laden</strong><span><code class="inline-code">init()</code> fragt Replay-State und letzten Bundle ab und übergibt ihn an <code class="inline-code">loadBundleIntoUi()</code>.</span></div></li><li><div><strong>UI aufbauen</strong><span><code class="inline-code">renderTimeline()</code>, <code class="inline-code">renderInspector()</code> und <code class="inline-code">renderCodePreview()</code> zeigen Events, Screenshots, Testcode und Replay-Steuerung.</span></div></li><li><div><strong>Exportieren</strong><span>Masken werden geprüft/angewendet, dann stehen Testdatei, Bug-Report, DOM-Snapshot, JSON und Standalone-HTML zum Download oder Kopieren bereit.</span></div></li></ol></div>
+  <div class="block"><p class="block-title">Code</p>
+<div class="code-card">
+  <div class="code-head"><span class="code-path">extension/review.js</span><span class="code-lines">1816-1827</span><span class="code-lang">js</span><button class="copy-btn" type="button" data-copy-target="code-review-und-exporte-1">Kopieren</button></div>
+  <pre><code id="code-review-und-exporte-1">async function init() {
+  try {
+    const [replayRes, bundleRes] = await Promise.all([
+      sendBackgroundMessage({ type: &quot;GET_REPLAY_STATE&quot; }),
+      sendBackgroundMessage({ type: &quot;GET_LAST_BUNDLE&quot; }),
+    ]);
+
+    if (replayRes?.ok &amp;&amp; replayRes.replayState) {
+      currentReplayState = replayRes.replayState;
+    }
+
+    loadBundleIntoUi(bundleRes?.ok ? bundleRes.bundle : null);</code></pre>
+  <div class="code-note">Der Review-Tab hat keinen eigenen Serverzustand: Er fragt den Service Worker nach dem aktuell gepufferten Bundle.</div>
+</div>
+  </div>
+  <div class="block"><p class="block-title">Quellen</p><ul class="sources"><li class="source"><span class="path">extension/review.js</span><span class="label">Generator-Import, Bundle-Laden und Export-Handler</span><span class="lines">1-7, 892-951, 1637-1701, 1768-1833</span></li><li class="source"><span class="path">extension/generator.js</span><span class="label">Testcode-, Bug-Report- und Standalone-HTML-Generator</span><span class="lines">91-102, 190-225, 319-358</span></li><li class="source"><span class="path">extension/background.js</span><span class="label">openOrFocusReviewTab</span><span class="lines">1208-1228</span></li><li class="source"><span class="path">src/shared/types.ts</span><span class="label">CaptureSource und SessionBundle-Felder</span><span class="lines">80-95</span></li></ul></div>
+  <div class="block"><p class="block-title">Checkpoints</p><ul class="checkpoints"><li><label><input type="checkbox" data-checkpoint="review-und-exporte--1"><span>Du weißt, warum offene Masken einen Export blockieren und wo diese Prüfung passiert.</span></label></li><li><label><input type="checkbox" data-checkpoint="review-und-exporte--2"><span>Du kannst die drei wichtigsten Exporte des Review-Tabs benennen.</span></label></li><li><label><input type="checkbox" data-checkpoint="review-und-exporte--3"><span>Du kannst erklären, warum Änderungen an der Testgenerierung sowohl <code class="inline-code">extension/generator.js</code> als auch <code class="inline-code">src/shared/generator.ts</code> betreffen können.</span></label></li></ul></div>
+</section>
+
+      <section class="section-card step-section" id="step-url-monitoring" data-step-id="url-monitoring">
+  <div class="step-head">
+    <div class="step-number" aria-hidden="true">05</div>
+    <div class="step-head-text">
+      <p class="step-kicker">Schritt 05</p>
+      <h2>URL-Monitoring, Ringpuffer und automatische Fehler-Sicherung</h2>
+    </div>
+  </div>
+  <div class="goal"><strong>Ziel</strong>Nachvollziehen, wie die Extension auf überwachten Seiten ohne aktive Aufnahme die letzten drei Schritte und JS-Fehler festhält.</div>
+  <div class="step-summary"><p>Die Watchlist-Konfiguration liegt in <code class="inline-code">chrome.storage.local</code> und besteht aus <code class="inline-code">enabled</code>, <code class="inline-code">showInPageToast</code> und Regeln mit Wildcard-Mustern. <code class="inline-code">watchlist-matcher.js</code> normalisiert Eingaben (aus <code class="inline-code">localhost:3000</code> wird <code class="inline-code">http://localhost:3000/*</code>) und wandelt sie in reguläre Ausdrücke um; <code class="inline-code">findMatchingWatchRule()</code> liefert die erste aktive passende Regel. Ist eine Seite überwacht und läuft keine manuelle Aufnahme, puffert der Service Worker pro Tab die letzten drei Schritte (<code class="inline-code">MAX_WATCH_BUFFER_STEPS = 3</code>) inklusive Screenshots und zeigt am Badge <code class="inline-code">MON</code> beziehungsweise <code class="inline-code">M:1</code>–<code class="inline-code">M:3</code>.</p><p>Parallel beobachtet <code class="inline-code">page-error-monitor.js</code> im MAIN-World JavaScript-Fehler. Der Content Script schaltet die Erfassung über <code class="inline-code">SET_JS_ERROR_CAPTURE</code> frei, solange eine Aufnahme läuft oder die Seite überwacht wird. Meldet der Monitor einen Fehler, ergänzt der Service Worker den Vorfall um die vorherigen Ringpuffer-Schritte, einen DOM-Snapshot und einen Post-Screenshot und speichert ihn in <code class="inline-code">watchIncidents</code> (maximal sechs, mit Quota-Fallback). In der Seite zeigt der Content Script ein Shadow-DOM-Overlay; aus dem Popup öffnen „In Review öffnen“ oder ein Auto-Vorfall den Review-Tab mit <code class="inline-code">captureSource: &quot;watch-auto&quot;</code> bzw. <code class="inline-code">&quot;watch-buffer&quot;</code>.</p></div>
+  <div class="block"><p class="block-title">Kernpunkte</p><ul class="content-list"><li>Überwachte Seiten werden auch ohne Klick auf „Aufnahme starten“ unterstützt; die manuelle Aufnahme hat Vorrang.</li><li>Der Ringpuffer ist auf drei Schritte pro Tab begrenzt und liegt im Speicher des Service Workers (<code class="inline-code">watchTabBuffers</code>).</li><li>Beim Öffnen des Ringpuffers wird der aktuelle DOM-Snapshot über <code class="inline-code">CAPTURE_DOM_SNAPSHOT</code> nachgeladen.</li><li>Der MAIN-World-Monitor dedupliziert Fehler innerhalb von 1200 ms und kürzt lange Nachrichten/Stacktraces.</li></ul></div>
+  <div class="block"><p class="block-title">Ablauf</p><ol class="flow"><li><div><strong>Regel matchen</strong><span>Der Content Script prüft per <code class="inline-code">findMatchingWatchRule()</code>, ob die aktuelle URL zu einer aktiven Watchlist-Regel passt.</span></div></li><li><div><strong>Schritte puffern</strong><span><code class="inline-code">WATCH_PRE_CAPTURE</code> und <code class="inline-code">WATCH_BUFFER_EVENT</code> legen Events mit Screenshots in <code class="inline-code">watchTabBuffers</code> ab und aktualisieren das Badge.</span></div></li><li><div><strong>Fehler erkennen</strong><span><code class="inline-code">page-error-monitor.js</code> sendet <code class="inline-code">PAGE_JS_ERROR</code> an den Content Script; dieser leitet <code class="inline-code">WATCH_JS_ERROR</code> an den Service Worker weiter.</span></div></li><li><div><strong>Vorfall bilden und öffnen</strong><span>Der Service Worker friert die letzten drei Schritte plus Fehler-Event, Snapshot und Post-Screenshot als Incident ein und öffnet ihn im Review-Tab.</span></div></li></ol></div>
+  <div class="block"><p class="block-title">Code</p>
+<div class="code-card">
+  <div class="code-head"><span class="code-path">extension/watchlist-matcher.js</span><span class="code-lines">23-35</span><span class="code-lang">js</span><button class="copy-btn" type="button" data-copy-target="code-url-monitoring-1">Kopieren</button></div>
+  <pre><code id="code-url-monitoring-1">    // Ensure bare origin like http://localhost:3000 becomes http://localhost:3000/*
+    const withoutScheme = candidate.replace(/^(\*|https?):\/\//i, &quot;&quot;);
+    if (!withoutScheme || /\s/.test(withoutScheme)) {
+      return &quot;&quot;;
+    }
+
+    if (!withoutScheme.includes(&quot;/&quot;) &amp;&amp; !withoutScheme.endsWith(&quot;*&quot;)) {
+      candidate = `${candidate}/*`;
+    } else if (candidate.endsWith(&quot;/&quot;) &amp;&amp; !candidate.endsWith(&quot;*&quot;)) {
+      candidate = `${candidate}*`;
+    }
+
+    return candidate;</code></pre>
+  <div class="code-note">Die Normalisierung sorgt dafür, dass Domain-Eingaben und Pfad-Präfixe als Wildcard-Muster funktionieren.</div>
+</div>
+  </div>
+  <div class="block"><p class="block-title">Quellen</p><ul class="sources"><li class="source"><span class="path">extension/watchlist-matcher.js</span><span class="label">Muster normalisieren und Regeln matchen</span><span class="lines">10-91</span></li><li class="source"><span class="path">extension/background.js</span><span class="label">Watch-Konfiguration, Ringpuffer und Incident-Öffnung</span><span class="lines">163-226, 1713-1847, 1849-1988</span></li><li class="source"><span class="path">extension/content.js</span><span class="label">Watch-Toast und JS-Fehler-Brücke</span><span class="lines">57-103, 513-560</span></li><li class="source"><span class="path">extension/page-error-monitor.js</span><span class="label">MAIN-World-Monitor für Fehler und Rejections</span><span class="lines">53-154</span></li><li class="source"><span class="path">extension/popup.js</span><span class="label">Watchlist-UI und „In Review öffnen“</span><span class="lines">425-493, 661-679</span></li></ul></div>
+  <div class="block"><p class="block-title">Checkpoints</p><ul class="checkpoints"><li><label><input type="checkbox" data-checkpoint="url-monitoring--1"><span>Du kannst erklären, was das Badge <code class="inline-code">M:2</code> bedeutet.</span></label></li><li><label><input type="checkbox" data-checkpoint="url-monitoring--2"><span>Du weißt, wo der Ringpuffer gespeichert wird und warum er nach einem Neustart des Service Workers leer sein kann.</span></label></li><li><label><input type="checkbox" data-checkpoint="url-monitoring--3"><span>Du kannst den Weg eines JS-Fehlers vom MAIN-World bis in <code class="inline-code">watchIncidents</code> beschreiben.</span></label></li></ul></div>
+</section>
+
+      <section class="section-card step-section" id="step-testgenerierung-und-web-studio" data-step-id="testgenerierung-und-web-studio">
+  <div class="step-head">
+    <div class="step-number" aria-hidden="true">06</div>
+    <div class="step-head-text">
+      <p class="step-kicker">Schritt 06</p>
+      <h2>Testcode-Generierung und das optionale Web-Studio</h2>
+    </div>
+  </div>
+  <div class="goal"><strong>Ziel</strong>Verstehen, wie aus einer Session ausführbarer Testcode wird und welche Rolle das React/Express-Studio übernimmt.</div>
+  <div class="step-summary"><p><code class="inline-code">generateTestCode()</code> übersetzt die Event-Liste in Testschritte. Die Locator-Auswahl folgt einer festen Priorität: <code class="inline-code">data-testid</code>, <code class="inline-code">aria-label</code>, sichtbarer Text bei Buttons/Links, <code class="inline-code">placeholder</code>, stabile <code class="inline-code">id</code> (dynamisch wirkende IDs mit vier Ziffern oder UUID-Muster werden übersprungen), <code class="inline-code">name</code>, <code class="inline-code">innerText</code> und zuletzt der CSS-Selektor. Daraus entstehen Klicks, Eingaben, Selektierungen, Checks, Submit-Aufrufe, URL-Erwartungen sowie Kommentare und Assertions aus Notizen und Transkript.</p><p>Das Studio nutzt <code class="inline-code">src/shared/generator.ts</code> und unterstützt zusätzlich <code class="inline-code">playwright-py</code> und <code class="inline-code">selenium-py</code>. <code class="inline-code">parseManualTranscript()</code> akzeptiert SRT/VTT-Blöcke, Zeitstempel-Zeilen und unstrukturierten Text, ordnet Segmente zeitlich Events zu und erkennt Erwartungssätze (<code class="inline-code">muss</code>, <code class="inline-code">soll</code>, <code class="inline-code">expect</code> usw.). <code class="inline-code">server.ts</code> bietet die passenden Routen: <code class="inline-code">POST /api/sessions</code> (Import/Ingest), <code class="inline-code">PUT /api/sessions/:id/transcript</code> (Transkript speichern), <code class="inline-code">POST /api/sessions/:id/generate</code> (Test nachgenerieren), <code class="inline-code">GET /api/sessions</code> und <code class="inline-code">/api/sessions/:id</code>, Audio-Streaming sowie <code class="inline-code">/api/extension.zip</code> und <code class="inline-code">/api/ipad-recorder.js</code>. Die React-App in <code class="inline-code">src/App.tsx</code> verbindet Session-Liste, Timeline, Inspektor und Code-Panel; <code class="inline-code">UploadView.tsx</code> liest eine lokale <code class="inline-code">session.json</code> und lädt sie per <code class="inline-code">POST /api/sessions</code> hoch.</p></div>
+  <div class="block"><p class="block-title">Kernpunkte</p><ul class="content-list"><li>Der Studio-Workflow ist: Session importieren oder auswählen, Events/Transkript prüfen, Framework wählen, Test generieren und speichern.</li><li><code class="inline-code">handleIngestSession()</code> schreibt die Session unter <code class="inline-code">recordings/&lt;id&gt;/session.json</code> und legt den Test unter <code class="inline-code">generated_tests/</code> ab.</li><li>Audio wird beim Speichern aus dem Bundle entfernt und als <code class="inline-code">audio.webm</code> separat abgelegt; <code class="inline-code">audioUrl</code> zeigt darauf.</li><li>Der Studio-Generator und <code class="inline-code">extension/generator.js</code> sind getrennte Implementierungen mit ähnlicher Locator-Logik.</li></ul></div>
+  <div class="block"><p class="block-title">Ablauf</p><ol class="flow"><li><div><strong>Session ins Studio bringen</strong><span>Entweder lädt <code class="inline-code">UploadView.tsx</code> eine JSON-Datei hoch oder die Extension sendet <code class="inline-code">UPLOAD_LAST_SESSION</code> an <code class="inline-code">POST /api/generate-test</code>.</span></div></li><li><div><strong>Transkript aufbereiten</strong><span><code class="inline-code">parseManualTranscript()</code> zerlegt Text in Segmente, erkennt Assertions und ordnet Segmente Events im Umkreis von acht Sekunden zu.</span></div></li><li><div><strong>Testcode erzeugen</strong><span><code class="inline-code">generateTestCode()</code> baut den Code für das gewählte Framework; <code class="inline-code">server.ts</code> speichert Session und Testdatei.</span></div></li><li><div><strong>Im Workbench prüfen</strong><span><code class="inline-code">App.tsx</code> zeigt Timeline, Event-Details, Transkript-Editor und CodeGeneratorPanel; <code class="inline-code">POST /api/sessions/:id/generate</code> speichert spätere Änderungen.</span></div></li></ol></div>
+  <div class="block"><p class="block-title">Code</p>
+<div class="code-card">
+  <div class="code-head"><span class="code-path">src/shared/generator.ts</span><span class="code-lines">192-205</span><span class="code-lang">ts</span><button class="copy-btn" type="button" data-copy-target="code-testgenerierung-und-web-studio-1">Kopieren</button></div>
+  <pre><code id="code-testgenerierung-und-web-studio-1">function getPlaywrightTsLocator(meta: ElementMeta): string {
+  if (meta.dataTestId) {
+    return `page.getByTestId(&#39;${escapeSingleQuote(meta.dataTestId)}&#39;)`;
+  }
+  if (meta.ariaLabel) {
+    return `page.getByLabel(&#39;${escapeSingleQuote(meta.ariaLabel)}&#39;)`;
+  }
+  if (
+    (meta.tagName === &quot;button&quot; || meta.role === &quot;button&quot;) &amp;&amp;
+    meta.innerText &amp;&amp;
+    meta.innerText.length &lt;= 60
+  ) {
+    return `page.getByRole(&#39;button&#39;, { name: &#39;${escapeSingleQuote(meta.innerText)}&#39; })`;
+  }</code></pre>
+  <div class="code-note">Die Priorität ist deterministisch: Test-IDs und ARIA-Labels schlagen fragile CSS-Selektoren.</div>
+</div>
+  </div>
+  <div class="block"><p class="block-title">Quellen</p><ul class="sources"><li class="source"><span class="path">src/shared/generator.ts</span><span class="label">Transkript-Parsing, Locator-Auswahl und Framework-Generierung</span><span class="lines">57-170, 192-277, 348-454</span></li><li class="source"><span class="path">extension/generator.js</span><span class="label">Browser-seitiger Generator für Review und Exporte</span><span class="lines">91-102, 190-225, 319-358</span></li><li class="source"><span class="path">server.ts</span><span class="label">API-Routen für Ingest, Transkript, Generate und Extension-ZIP</span><span class="lines">155-217, 219-316</span></li><li class="source"><span class="path">src/components/UploadView.tsx</span><span class="label">JSON-Datei lesen und als Session hochladen</span><span class="lines">34-88</span></li><li class="source"><span class="path">src/App.tsx</span><span class="label">React-Workbench und Datenfluss im Studio</span><span class="lines">18-64, 143-253, 273-442</span></li><li class="source"><span class="path">extension/background.js</span><span class="label">handleUploadLastSession an das Studio</span><span class="lines">688-725</span></li></ul></div>
+  <div class="block"><p class="block-title">Checkpoints</p><ul class="checkpoints"><li><label><input type="checkbox" data-checkpoint="testgenerierung-und-web-studio--1"><span>Du kannst die Locator-Priorität in eigenen Worten wiedergeben.</span></label></li><li><label><input type="checkbox" data-checkpoint="testgenerierung-und-web-studio--2"><span>Du weißt, welche drei Test-Frameworks der Studio-Generator unterstützt.</span></label></li><li><label><input type="checkbox" data-checkpoint="testgenerierung-und-web-studio--3"><span>Du kannst den Weg einer hochgeladenen <code class="inline-code">session.json</code> bis zur gespeicherten Testdatei beschreiben.</span></label></li></ul></div>
+</section>
+
+      <section class="section-card" id="references" aria-labelledby="references-title">
+  <div class="section-heading"><h2 id="references-title">Referenzen</h2></div>
+  <ul class="references-list"><li class="reference"><strong>README</strong><span class="path">README.md</span><span class="ref-note">Projektüberblick, Funktionsliste, Installations- und Startbefehle</span></li><li class="reference"><strong>Extension-Manifest</strong><span class="path">extension/manifest.json</span><span class="ref-note">Berechtigungen, Service Worker und Content-Script-Registrierung</span></li><li class="reference"><strong>Review-Oberfläche</strong><span class="path">extension/review.html</span><span class="ref-note">Markup des Review-Tabs mit Timeline, Inspektor und Export-Aktionen</span></li><li class="reference"><strong>Express-Server</strong><span class="path">server.ts</span><span class="ref-note">Alle API-Routen, Persistenz und Auslieferung von Extension/SPA</span></li><li class="reference"><strong>Gemeinsames Datenmodell</strong><span class="path">src/shared/types.ts</span><span class="ref-note">Typen für SessionBundle, RecordedEvent, DOM-Snapshot und Transkript</span></li><li class="reference"><strong>Archify-Architekturdiagramm</strong><span class="path">.archify/architecture-recordandplay-20261217-121419/recordandplay-architecture.html</span><span class="ref-note">Lokal generiertes Architekturdiagramm (nicht versioniert)</span></li><li class="reference"><strong>Archify-Sequenzdiagramm</strong><span class="path">.archify/sequence-aufnahme-review-20261217-121939/aufnahme-review.html</span><span class="ref-note">Lokal generiertes Sequenzdiagramm zu Aufnahme und Review (nicht versioniert)</span></li></ul>
+</section>
+      <footer class="footer">
+        <span>Stand: 2026-12-17T13:31:00Z</span>
+        <span>Schema v1</span>
+        <span>Projekt: <code>RecordAndPlay</code></span>
+        <span>Revision <code>46feb5e</code></span>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var copyLabel = "Kopieren";
+      var copiedLabel = "Kopiert";
+      var root = document.documentElement;
+
+      var themeToggle = document.getElementById('theme-toggle');
+      if (themeToggle) {
+        themeToggle.addEventListener('click', function () {
+          var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('html-walkthrough-theme', next); } catch (e) {}
+        });
+      }
+
+      var progressBar = document.getElementById('progress-bar');
+      function updateProgress() {
+        if (!progressBar) return;
+        var doc = document.documentElement;
+        var max = doc.scrollHeight - window.innerHeight;
+        var ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+        progressBar.style.transform = 'scaleX(' + ratio.toFixed(4) + ')';
+      }
+      window.addEventListener('scroll', updateProgress, { passive: true });
+      window.addEventListener('resize', updateProgress);
+      updateProgress();
+
+      var links = Array.prototype.slice.call(document.querySelectorAll('.toc-link'));
+      var byTarget = {};
+      links.forEach(function (link) {
+        var href = link.getAttribute('href') || '';
+        if (href.charAt(0) === '#') byTarget[href.slice(1)] = link;
+      });
+      function setActive(id) {
+        links.forEach(function (link) {
+          var on = link.getAttribute('href') === '#' + id;
+          link.classList.toggle('active', on);
+          if (on) link.setAttribute('aria-current', 'location');
+          else link.removeAttribute('aria-current');
+        });
+      }
+      var sections = Object.keys(byTarget).map(function (id) {
+        return document.getElementById(id);
+      }).filter(Boolean);
+      if (sections.length && 'IntersectionObserver' in window) {
+        var visible = {};
+        var observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) visible[entry.target.id] = true;
+            else delete visible[entry.target.id];
+          });
+          for (var i = 0; i < sections.length; i += 1) {
+            if (visible[sections[i].id]) { setActive(sections[i].id); return; }
+          }
+        }, { rootMargin: '-12% 0px -68% 0px', threshold: 0 });
+        sections.forEach(function (section) { observer.observe(section); });
+      } else if (sections.length) {
+        var onScroll = function () {
+          var current = sections[0].id;
+          for (var i = 0; i < sections.length; i += 1) {
+            if (sections[i].getBoundingClientRect().top <= 140) current = sections[i].id;
+          }
+          setActive(current);
+        };
+        window.addEventListener('scroll', onScroll, { passive: true });
+        onScroll();
+      }
+
+      var copyButtons = Array.prototype.slice.call(document.querySelectorAll('[data-copy-target]'));
+      copyButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+          var target = document.getElementById(button.getAttribute('data-copy-target'));
+          if (!target) return;
+          var text = target.textContent || '';
+          function markCopied() {
+            button.textContent = copiedLabel;
+            button.classList.add('copied');
+            setTimeout(function () {
+              button.textContent = copyLabel;
+              button.classList.remove('copied');
+            }, 1600);
+          }
+          function fallbackCopy() {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            try { document.execCommand('copy'); markCopied(); } catch (e) {}
+            document.body.removeChild(area);
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(markCopied, fallbackCopy);
+          } else {
+            fallbackCopy();
+          }
+        });
+      });
+
+      var boxes = Array.prototype.slice.call(document.querySelectorAll('input[data-checkpoint]'));
+      var storageKey = 'html-walkthrough:checkpoints:' + location.pathname;
+      var saved = {};
+      try {
+        saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {};
+      } catch (e) {
+        saved = {};
+      }
+      function updateStepStates() {
+        var stepSections = Array.prototype.slice.call(document.querySelectorAll('[data-step-id]'));
+        stepSections.forEach(function (section) {
+          var id = section.getAttribute('data-step-id');
+          var list = Array.prototype.slice.call(section.querySelectorAll('input[data-checkpoint]'));
+          var done = list.length > 0 && list.every(function (box) { return box.checked; });
+          section.classList.toggle('step-done', done);
+          var navLink = document.querySelector('.toc-link[href="#step-' + id + '"]');
+          if (navLink) navLink.classList.toggle('done', done);
+        });
+      }
+      boxes.forEach(function (box) {
+        var id = box.getAttribute('data-checkpoint');
+        box.checked = !!saved[id];
+        box.addEventListener('change', function () {
+          if (box.checked) saved[id] = true;
+          else delete saved[id];
+          try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch (e) {}
+          updateStepStates();
+        });
+      });
+      if (boxes.length) updateStepStates();
+    })();
+  </script>
+<script type="application/json" id="walkthrough-source">{"schemaVersion":1,"title":"RecordAndPlay verstehen","subtitle":"Ein geführter Rundgang durch Chrome Extension, Review-Flow, URL-Monitoring und Web-Studio","project":"RecordAndPlay","summary":"RecordAndPlay zeichnet Browser-Walkthroughs auf – als serverlose Chrome Extension (Manifest V3) mit lokalem Review-Tab, optionalem Live-Replay, URL-Monitoring und Testcode-Export. Parallel dazu steht ein optionales Web-Studio aus React-Frontend und Express-Backend bereit, das Sessions importiert, auswertet und die Extension als ZIP ausliefert.\n\nDieser Walkthrough folgt dem Weg eines Klicks: vom Popup über Content Script und Service Worker bis zum Session-Bundle, Review-Tab und generierten Test. Danach weißt du, wo du für Änderungen an Aufnahme, Export, Watchlist oder Testgenerierung ansetzen musst.","language":"de","generatedAt":"2026-12-17T13:31:00Z","estimatedMinutes":15,"repository":{"url":"https://github.com/gpbollbach/RecordAndPlay.git","revision":"46feb5e","root":"."},"overview":{"purpose":"RecordAndPlay erfasst Klick- und Eingabeabläufe in Webseiten inklusive Screenshots, JS-Fehlern, DOM-Snapshots und optionalem Audio. Die Extension prüft und exportiert diese Aufnahmen lokal; das optionale Web-Studio importiert `session.json`-Bundles und generiert daraus automatisiert Testcode.","audience":"Entwicklerinnen, Entwickler und QA, die das Projekt neu kennenlernen oder gezielt an Aufnahme, Datenschutzmaskierung, Review, Live-Replay, Watchlist oder Testgenerierung arbeiten wollen.","prerequisites":["Google Chrome zum Laden der entpackten Extension","Node.js und npm für das optionale Web-Studio","Grundverständnis von Chrome-Extensions (Manifest V3, Service Worker, Content Scripts) und React/Express"],"goals":["Die zwei Betriebsarten und ihre Einstiegspunkte unterscheiden","Eine Aufnahme vom Popup-Klick bis zum Session-Bundle nachvollziehen","Review-Tab, Exporte, Live-Replay und URL-Monitoring einordnen","Die Testgenerierung im Studio und die getrennte Generator-Datei der Extension wiederfinden"],"nonGoals":["Vollständige Referenz aller UI-Texte und CSS-Klassen","Einzeltutorial für jede Exportfunktion des Review-Tabs","Sicherheitsaudit der Extension-Berechtigungen"],"keyAreas":[{"label":"Extension-Manifest","path":"extension/manifest.json","note":"MV3, v1.4.2: Service Worker, Popup, Content Scripts und MAIN-World-Monitor"},{"label":"Aufnahme \u0026 Watchlist","path":"extension/background.js","note":"Orchestrierung im Service Worker: State, Screenshots, Ringpuffer, Replay"},{"label":"Seiten-Interaktion","path":"extension/content.js","note":"DOM-Listener, Element-Metadaten, Passwort-Maskierung, DOM-Snapshot"},{"label":"Review-Tab","path":"extension/review.js","note":"Timeline, Screenshot-Inspektor, Masken, Replay-Steuerung, Exporte"},{"label":"Browser-Generator","path":"extension/generator.js","note":"Lokale Testcode-, Bug-Report- und Standalone-HTML-Erzeugung ohne Build"},{"label":"Studio-Backend","path":"server.ts","note":"Express-API, Session-Persistenz, Extension-ZIP, Vite/SPA-Auslieferung"},{"label":"Geteilter Generator","path":"src/shared/generator.ts","note":"Playwright TS/Python und Selenium plus Transkript-Parsing fürs Studio"},{"label":"Studio-UI","path":"src/App.tsx","note":"React-Workbench mit Session-Liste, Timeline, Inspektor und Code-Panel"}]},"steps":[{"id":"projektaufbau","title":"Projektaufbau und zwei Betriebsarten verstehen","goal":"Erkennen, welche Teile vollständig lokal im Browser laufen und wann das optionale Web-Studio ins Spiel kommt.","summary":"Die Chrome Extension liegt komplett in `extension/` und benötigt keinen Server. Ihr Manifest registriert den Service Worker `background.js`, das Popup `popup.html` sowie zwei Content-Script-Einträge: `watchlist-matcher.js` und `content.js` starten bei `document_idle`, während `page-error-monitor.js` bereits bei `document_start` im `MAIN`-World-Kontext läuft, um JS-Fehler der Seite abzufangen.\n\nDas optionale Web-Studio besteht aus `server.ts` und der React-App unter `src/`. Express startet auf `PORT` (Standard `3000`), bedient die REST-API und liefert im Entwicklungsmodus die React-App über Vite-Middleware aus; im Produktionsmodus (`NODE_ENV=production`) kommen die gebauten Dateien aus `dist/`.","points":["`extension/` ist ein eigenständiges MV3-Paket ohne Build-Schritt und ohne Backend-Zwang.","`server.ts` ist zweigeteilt: API-Routen und Auslieferung des Extensions-ZIPs sowie die SPA-Auslieferung.","`npm run dev` startet `tsx server.ts`; `npm run build` erzeugt das Vite-Bundle in `dist/`.","Beim ersten Start legt `seedDemoSessionIfEmpty()` eine Demo-Session in `recordings/demo_portal_login` an."],"flow":[{"title":"Extension registrieren","detail":"Chrome lädt `extension/` als entpackte Erweiterung; das Manifest aktiviert `background.js` als Service Worker."},{"title":"Seiten-Skripte injizieren","detail":"Auf allen URLs laufen `watchlist-matcher.js` und `content.js` bei `document_idle`, `page-error-monitor.js` im MAIN-World bei `document_start`."},{"title":"Optional Studio starten","detail":"`npm run dev` startet Express mit Vite-Middleware; `server.ts` stellt API, Extension-ZIP und die React-Oberfläche auf Port `3000` bereit."},{"title":"Demo-Daten sicherstellen","detail":"`seedDemoSessionIfEmpty()` ruft `createSampleSession()` aus `server/sampleSession.ts` auf, falls noch keine Session in `recordings/` liegt."}],"code":[{"path":"extension/manifest.json","language":"json","lines":"32-49","snippet":"  \"background\": {\n    \"service_worker\": \"background.js\"\n  },\n  \"content_scripts\": [\n    {\n      \"matches\": [\"\u003call_urls\u003e\"],\n      \"js\": [\"watchlist-matcher.js\", \"content.js\"],\n      \"run_at\": \"document_idle\",\n      \"all_frames\": false\n    },\n    {\n      \"matches\": [\"\u003call_urls\u003e\"],\n      \"js\": [\"page-error-monitor.js\"],\n      \"run_at\": \"document_start\",\n      \"world\": \"MAIN\",\n      \"all_frames\": false\n    }\n  ]","note":"Die drei Skripte haben klar getrennte Rollen: UI/Steuerung im Service Worker, Interaktion im Content Script, Fehlerbeobachtung im MAIN-World."}],"sources":[{"path":"README.md","label":"Projektüberblick und zwei Betriebsarten","lines":"11-18"},{"path":"extension/manifest.json","label":"Manifest, Berechtigungen und Skript-Registrierung","lines":"1-50"},{"path":"package.json","label":"npm-Skripte und Abhängigkeiten","lines":"6-13"},{"path":"server.ts","label":"Serverstart, API-Grundgerüst und Vite/Static-Auslieferung","lines":"110-130, 318-342"}],"checkpoints":["Du kannst erklären, warum die Extension auch ohne laufenden Server funktioniert.","Du weißt, welche zwei Content-Script-Dateien bei `document_idle` und welche im MAIN-World bei `document_start` starten.","Du kannst `npm run dev`, `npm run build` und `server.ts` der passenden Betriebsart zuordnen."]},{"id":"aufnahme-starten","title":"Aufnahme starten: vom Popup in den Content-Script-Listener","goal":"Den Weg vom Klick auf „Aufnahme starten“ bis zum ersten erfassten DOM-Event nachvollziehen.","summary":"Im Popup sendet der Klick auf `startBtn` eine `START_RECORDING`-Nachricht mit den Optionen für Audio und JS-Fehler an den Service Worker. `handleStartRecording()` startet bei Bedarf das Offscreen-Dokument für das Mikrofon, erzeugt eine Session-ID im Format `rec_\u003cISO-Zeitstempel\u003e`, setzt den Status auf `recording` und injiziert `page-error-monitor.js` sowie `content.js` vorsichtshalber in den aktiven Tab.\n\nDer Content Script erfährt den Aufnahmestatus über `chrome.storage.onChanged` und registriert Capture-Listener auf `pointerdown`, `keydown`, `click`, `change` und `submit`. Passwortfelder werden bereits in `extractElementValue()` durch `***MASKED***` ersetzt, bevor das Event den Tab verlässt. `buildElementMeta()` sammelt die Locator-Kandidaten (`data-testid`, `aria-label`, Rolle, Platzhalter, ID, CSS-Selektor), aus denen später der Testcode entsteht.","points":["Das Popup enthält keine Aufnahmelogik; es rendert nur den State und sendet Nachrichten an den Service Worker.","`handleStartRecording()` ist idempotent: Läuft bereits eine Aufnahme, liefert sie den aktuellen State zurück.","Content-Script-Listener nutzen Capture-Phase (`true`), damit Events vor Anwendungs-Handlern gesehen werden.","Passwortwerte und Passwort-`outerHTML` werden schon bei der Erfassung maskiert."],"flow":[{"title":"Popup sendet Start","detail":"`startBtn` in `extension/popup.js` ruft `chrome.runtime.sendMessage({ type: \"START_RECORDING\", ... })` mit Audio- und Fehleroptionen auf."},{"title":"Service Worker richtet Aufnahme ein","detail":"`handleStartRecording()` startet optional das Offscreen-Dokument, setzt Session-ID, Startzeit und Status `recording` und injiziert die Skripte in den aktiven Tab."},{"title":"Content Script synchronisiert sich","detail":"`chrome.storage.onChanged` aktualisiert `isRecording`; der Content Script meldet per `window.postMessage` an den MAIN-World-Monitor, ob JS-Fehler erfasst werden sollen."},{"title":"Interaktion wird gemeldet","detail":"`pointerdown`/`keydown` senden `PRE_CAPTURE_SCREENSHOT`, `click`/`change`/`submit` senden `RECORD_DOM_EVENT` mit `ElementMeta` und maskiertem Wert."}],"code":[{"path":"extension/content.js","language":"js","lines":"203-211","snippet":"  function extractElementValue(el) {\n    if (el instanceof HTMLInputElement) {\n      if (isPasswordField(el)) return \"***MASKED***\";\n      const type = (el.type || \"\").toLowerCase();\n      if (type === \"checkbox\" || type === \"radio\") {\n        return el.checked ? el.value || \"checked\" : \"unchecked\";\n      }\n      return el.value ?? \"\";\n    }","note":"Die Maskierung passiert im Browser-Tab selbst – der Klartext eines Passworts wird nie an den Service Worker gesendet."}],"sources":[{"path":"extension/popup.js","label":"Start-, Options- und Stop-Buttons","lines":"505-583"},{"path":"extension/background.js","label":"handleStartRecording und Skript-Injektion","lines":"518-594"},{"path":"extension/content.js","label":"State-Sync, Listener und Event-Versand","lines":"82-119, 203-250, 285-396"},{"path":"extension/manifest.json","label":"Berechtigungen (scripting, storage, offscreen)","lines":"12-18"}],"checkpoints":["Du kannst den Nachrichtentyp nennen, mit dem das Popup die Aufnahme startet.","Du findest die Stelle, an der Passwortwerte maskiert werden, bevor sie den Tab verlassen.","Du kannst erklären, warum sowohl `pointerdown` als auch `click` behandelt werden."]},{"id":"session-bundle-und-datenschutz","title":"Screenshots, Maskierung und das Session-Bundle","goal":"Verstehen, wie aus einzelnen Events ein vollständiges Session-Bundle wird und welche Schutzmaßnahmen vor dem Speichern greifen.","summary":"Bei `RECORD_DOM_EVENT` reserviert der Service Worker sofort einen Screenshot (`resolveScreenshotPromiseForEvent`), bevor er auf `chrome.storage.local` wartet. So bleibt die Aufnahme auch bei langsamen Storage-Schreibvorgängen reaktionsschnell. Screenshots werden über `chrome.tabs.captureVisibleTab` ratenbegrenzt (`MIN_CAPTURE_INTERVAL_MS = 520`) erzeugt; bei Klicks auf Buttons und bei Submit-Events folgt rund 600 ms später ein Post-Screenshot für das Ergebnis.\n\nDer MAIN-World-Monitor fängt `error`, `unhandledrejection` und `console.error` ab und schickt sie über `window.postMessage` an den Content Script, der sie als `RECORD_JS_ERROR` weiterleitet. Für DOM-Snapshots klont `captureSanitizedDomSnapshot()` das Dokument, entfernt das Extension-Overlay und maskiert sensible Felder (`type=\"password\"`, Passwort-Autocomplete, `cc-*`, `data-sensitive`/`data-mask`) mit `***MASKED***`; die Ausgabe wird bei 1,5 MB gekürzt.\n\nBeim Stoppen wartet `handleStopRecording()` kurz auf laufende Screenshot-Aufgaben, beendet die Audioaufnahme und schnürt das `SessionBundle` aus `sessionId`, `startUrl`, `durationMs`, `audioBase64` und `events`. Der vollständige Bundle bleibt im Speicher des Service Workers; zusätzlich wird er – wenn die Storage-Quota es erlaubt – unter `lastFullBundle` gesichert. Danach öffnet der Service Worker den Review-Tab.","points":["Screenshot-Anfrage und State-Mutation laufen parallel, damit das Event nicht durch Storage-Latenz verzögert wird.","Post-Screenshots erfassen das Ergebnis nach Submit oder Button-Klick (Fallback für SPAs ohne natives Submit-Event).","Der DOM-Snapshot ist bereinigt und maskiert, bevor er im Bundle landet.","Audio landet als Base64 im Bundle und wird im Studio später als separate `audio.webm` gespeichert."],"flow":[{"title":"Pre-Capture","detail":"`pointerdown`/`keydown` senden `PRE_CAPTURE_SCREENSHOT`; der Service Worker hält den Screenshot kurz in `preCaptureSlot` vor."},{"title":"Event mit Vorher-Screenshot","detail":"`RECORD_DOM_EVENT` berechnet `timestampMs` relativ zum Aufnahmestart und hängt den Screenshot an das Event."},{"title":"Post-Capture \u0026 JS-Fehler","detail":"Nach Submit/Button-Klick wird ein zweiter Screenshot geplant; JS-Fehler kommen als eigene `js-error`-Events mit Stacktrace hinzu (maximal 50 pro Session)."},{"title":"Bundle versiegeln","detail":"`handleStopRecording()` baut das Bundle, hält es in `inMemoryLastBundle`, versucht `lastFullBundle` zu speichern und öffnet den Review-Tab."}],"code":[{"path":"extension/background.js","language":"js","lines":"1476-1486","snippet":"    const tabId = sender?.tab?.id ?? null;\n    const windowId = sender?.tab?.windowId ?? null;\n    // Start or claim screenshot immediately BEFORE waiting on chrome.storage.local\n    const screenshotPromise = resolveScreenshotPromiseForEvent(payload.eventType, tabId, windowId);\n\n    const mutatePromise = mutateState((state) =\u003e {\n      if (state.status !== \"recording\") return state;\n      const timestampMs = Math.max(\n        0,\n        (payload.clientEpochMs || Date.now()) - (state.startedAtEpochMs || Date.now())\n      );","note":"Die Reihenfolge ist entscheidend: Der Screenshot wird angestoßen, bevor die asynchrone State-Mutation beginnt."}],"sources":[{"path":"extension/background.js","label":"Screenshot-Handling, RECORD_DOM_EVENT und Stop-Logik","lines":"144-160, 365-445, 596-680, 1435-1530"},{"path":"extension/content.js","label":"Sanitisierter DOM-Snapshot","lines":"398-477"},{"path":"extension/page-error-monitor.js","label":"MAIN-World-Fehlererfassung und Deduplizierung","lines":"53-154"},{"path":"src/shared/types.ts","label":"Datenmodell von SessionBundle und RecordedEvent","lines":"46-95"}],"checkpoints":["Du kannst erklären, warum der Screenshot-Aufruf vor der State-Mutation startet.","Du kannst drei sensible Feldtypen nennen, die der DOM-Snapshot maskiert.","Du weißt, wo das vollständige Bundle beim Stoppen gehalten wird, falls `chrome.storage.local` an seine Quota stößt."]},{"id":"review-und-exporte","title":"Review-Tab: prüfen, maskieren, exportieren","goal":"Die zentrale Review-Oberfläche und ihre Ausgabewege einordnen.","summary":"Beim Stoppen öffnet `openOrFocusReviewTab(bundle)` den Review-Tab und übergibt das Bundle. `review.js` lädt beim Start über `init()` den letzten Bundle (`GET_LAST_BUNDLE`) und den Replay-Zustand (`GET_REPLAY_STATE`), ruft `loadBundleIntoUi()` auf und rendert Timeline, Screenshot-Inspektor, Audioleiste und Testcode-Vorschau. Die Vorschau und alle Exporte kommen aus `extension/generator.js`, das als ES-Modul direkt im Browser läuft.\n\nIm Screenshot-Inspektor lassen sich Maskierungs- und Markierungsboxen zeichnen. Offene Masken müssen vor jedem Export dauerhaft ins Bild übernommen werden (`ensureNoPendingMasksBeforeExport()`). Zu den Exporten gehören der generierte Playwright-Test, ein Bug-Report als Markdown, der sanitisierte DOM-Snapshot, `session.json`, Audio und eine eigenständige Review-HTML (`generateStandaloneReviewHtml`), die den Bundle, Testcode, Bug-Report und Replay-Zustand einbettet. Dieselbe Review-HTML kann über den Datei-Dialog wieder geladen werden.\n\nWichtig für Änderungen: Die Extension nutzt `extension/generator.js`, das Web-Studio dagegen `src/shared/generator.ts`. Beide enthalten eigene Implementierungen der Testgenerierung. Wenn du Locator-Regeln, Assertions oder neue Ausgabeformate anpasst, prüfe beide Dateien.","points":["Der Review-Tab ist der zentrale Ort für Prüfung, Maskierung, Replay und Exporte.","`loadBundleIntoUi()` wählt bei Watch-Bundles automatisch den passenden Fehler- oder Puffer-Schritt vor.","Masken werden in die Screenshot-Data-URLs eingebrannt, bevor Exporte entstehen.","Der Standalone-HTML-Export ist ein vollständiges, offline nutzbares Review-Dokument."],"flow":[{"title":"Review-Tab öffnen","detail":"`STOP_RECORDING` mit `openReviewTab: true` oder ein Watch-Vorfall rufen `openOrFocusReviewTab(bundle)` auf."},{"title":"Bundle laden","detail":"`init()` fragt Replay-State und letzten Bundle ab und übergibt ihn an `loadBundleIntoUi()`."},{"title":"UI aufbauen","detail":"`renderTimeline()`, `renderInspector()` und `renderCodePreview()` zeigen Events, Screenshots, Testcode und Replay-Steuerung."},{"title":"Exportieren","detail":"Masken werden geprüft/angewendet, dann stehen Testdatei, Bug-Report, DOM-Snapshot, JSON und Standalone-HTML zum Download oder Kopieren bereit."}],"code":[{"path":"extension/review.js","language":"js","lines":"1816-1827","snippet":"async function init() {\n  try {\n    const [replayRes, bundleRes] = await Promise.all([\n      sendBackgroundMessage({ type: \"GET_REPLAY_STATE\" }),\n      sendBackgroundMessage({ type: \"GET_LAST_BUNDLE\" }),\n    ]);\n\n    if (replayRes?.ok \u0026\u0026 replayRes.replayState) {\n      currentReplayState = replayRes.replayState;\n    }\n\n    loadBundleIntoUi(bundleRes?.ok ? bundleRes.bundle : null);","note":"Der Review-Tab hat keinen eigenen Serverzustand: Er fragt den Service Worker nach dem aktuell gepufferten Bundle."}],"sources":[{"path":"extension/review.js","label":"Generator-Import, Bundle-Laden und Export-Handler","lines":"1-7, 892-951, 1637-1701, 1768-1833"},{"path":"extension/generator.js","label":"Testcode-, Bug-Report- und Standalone-HTML-Generator","lines":"91-102, 190-225, 319-358"},{"path":"extension/background.js","label":"openOrFocusReviewTab","lines":"1208-1228"},{"path":"src/shared/types.ts","label":"CaptureSource und SessionBundle-Felder","lines":"80-95"}],"checkpoints":["Du weißt, warum offene Masken einen Export blockieren und wo diese Prüfung passiert.","Du kannst die drei wichtigsten Exporte des Review-Tabs benennen.","Du kannst erklären, warum Änderungen an der Testgenerierung sowohl `extension/generator.js` als auch `src/shared/generator.ts` betreffen können."]},{"id":"url-monitoring","title":"URL-Monitoring, Ringpuffer und automatische Fehler-Sicherung","goal":"Nachvollziehen, wie die Extension auf überwachten Seiten ohne aktive Aufnahme die letzten drei Schritte und JS-Fehler festhält.","summary":"Die Watchlist-Konfiguration liegt in `chrome.storage.local` und besteht aus `enabled`, `showInPageToast` und Regeln mit Wildcard-Mustern. `watchlist-matcher.js` normalisiert Eingaben (aus `localhost:3000` wird `http://localhost:3000/*`) und wandelt sie in reguläre Ausdrücke um; `findMatchingWatchRule()` liefert die erste aktive passende Regel. Ist eine Seite überwacht und läuft keine manuelle Aufnahme, puffert der Service Worker pro Tab die letzten drei Schritte (`MAX_WATCH_BUFFER_STEPS = 3`) inklusive Screenshots und zeigt am Badge `MON` beziehungsweise `M:1`–`M:3`.\n\nParallel beobachtet `page-error-monitor.js` im MAIN-World JavaScript-Fehler. Der Content Script schaltet die Erfassung über `SET_JS_ERROR_CAPTURE` frei, solange eine Aufnahme läuft oder die Seite überwacht wird. Meldet der Monitor einen Fehler, ergänzt der Service Worker den Vorfall um die vorherigen Ringpuffer-Schritte, einen DOM-Snapshot und einen Post-Screenshot und speichert ihn in `watchIncidents` (maximal sechs, mit Quota-Fallback). In der Seite zeigt der Content Script ein Shadow-DOM-Overlay; aus dem Popup öffnen „In Review öffnen“ oder ein Auto-Vorfall den Review-Tab mit `captureSource: \"watch-auto\"` bzw. `\"watch-buffer\"`.","points":["Überwachte Seiten werden auch ohne Klick auf „Aufnahme starten“ unterstützt; die manuelle Aufnahme hat Vorrang.","Der Ringpuffer ist auf drei Schritte pro Tab begrenzt und liegt im Speicher des Service Workers (`watchTabBuffers`).","Beim Öffnen des Ringpuffers wird der aktuelle DOM-Snapshot über `CAPTURE_DOM_SNAPSHOT` nachgeladen.","Der MAIN-World-Monitor dedupliziert Fehler innerhalb von 1200 ms und kürzt lange Nachrichten/Stacktraces."],"flow":[{"title":"Regel matchen","detail":"Der Content Script prüft per `findMatchingWatchRule()`, ob die aktuelle URL zu einer aktiven Watchlist-Regel passt."},{"title":"Schritte puffern","detail":"`WATCH_PRE_CAPTURE` und `WATCH_BUFFER_EVENT` legen Events mit Screenshots in `watchTabBuffers` ab und aktualisieren das Badge."},{"title":"Fehler erkennen","detail":"`page-error-monitor.js` sendet `PAGE_JS_ERROR` an den Content Script; dieser leitet `WATCH_JS_ERROR` an den Service Worker weiter."},{"title":"Vorfall bilden und öffnen","detail":"Der Service Worker friert die letzten drei Schritte plus Fehler-Event, Snapshot und Post-Screenshot als Incident ein und öffnet ihn im Review-Tab."}],"code":[{"path":"extension/watchlist-matcher.js","language":"js","lines":"23-35","snippet":"    // Ensure bare origin like http://localhost:3000 becomes http://localhost:3000/*\n    const withoutScheme = candidate.replace(/^(\\*|https?):\\/\\//i, \"\");\n    if (!withoutScheme || /\\s/.test(withoutScheme)) {\n      return \"\";\n    }\n\n    if (!withoutScheme.includes(\"/\") \u0026\u0026 !withoutScheme.endsWith(\"*\")) {\n      candidate = `${candidate}/*`;\n    } else if (candidate.endsWith(\"/\") \u0026\u0026 !candidate.endsWith(\"*\")) {\n      candidate = `${candidate}*`;\n    }\n\n    return candidate;","note":"Die Normalisierung sorgt dafür, dass Domain-Eingaben und Pfad-Präfixe als Wildcard-Muster funktionieren."}],"sources":[{"path":"extension/watchlist-matcher.js","label":"Muster normalisieren und Regeln matchen","lines":"10-91"},{"path":"extension/background.js","label":"Watch-Konfiguration, Ringpuffer und Incident-Öffnung","lines":"163-226, 1713-1847, 1849-1988"},{"path":"extension/content.js","label":"Watch-Toast und JS-Fehler-Brücke","lines":"57-103, 513-560"},{"path":"extension/page-error-monitor.js","label":"MAIN-World-Monitor für Fehler und Rejections","lines":"53-154"},{"path":"extension/popup.js","label":"Watchlist-UI und „In Review öffnen“","lines":"425-493, 661-679"}],"checkpoints":["Du kannst erklären, was das Badge `M:2` bedeutet.","Du weißt, wo der Ringpuffer gespeichert wird und warum er nach einem Neustart des Service Workers leer sein kann.","Du kannst den Weg eines JS-Fehlers vom MAIN-World bis in `watchIncidents` beschreiben."]},{"id":"testgenerierung-und-web-studio","title":"Testcode-Generierung und das optionale Web-Studio","goal":"Verstehen, wie aus einer Session ausführbarer Testcode wird und welche Rolle das React/Express-Studio übernimmt.","summary":"`generateTestCode()` übersetzt die Event-Liste in Testschritte. Die Locator-Auswahl folgt einer festen Priorität: `data-testid`, `aria-label`, sichtbarer Text bei Buttons/Links, `placeholder`, stabile `id` (dynamisch wirkende IDs mit vier Ziffern oder UUID-Muster werden übersprungen), `name`, `innerText` und zuletzt der CSS-Selektor. Daraus entstehen Klicks, Eingaben, Selektierungen, Checks, Submit-Aufrufe, URL-Erwartungen sowie Kommentare und Assertions aus Notizen und Transkript.\n\nDas Studio nutzt `src/shared/generator.ts` und unterstützt zusätzlich `playwright-py` und `selenium-py`. `parseManualTranscript()` akzeptiert SRT/VTT-Blöcke, Zeitstempel-Zeilen und unstrukturierten Text, ordnet Segmente zeitlich Events zu und erkennt Erwartungssätze (`muss`, `soll`, `expect` usw.). `server.ts` bietet die passenden Routen: `POST /api/sessions` (Import/Ingest), `PUT /api/sessions/:id/transcript` (Transkript speichern), `POST /api/sessions/:id/generate` (Test nachgenerieren), `GET /api/sessions` und `/api/sessions/:id`, Audio-Streaming sowie `/api/extension.zip` und `/api/ipad-recorder.js`. Die React-App in `src/App.tsx` verbindet Session-Liste, Timeline, Inspektor und Code-Panel; `UploadView.tsx` liest eine lokale `session.json` und lädt sie per `POST /api/sessions` hoch.","points":["Der Studio-Workflow ist: Session importieren oder auswählen, Events/Transkript prüfen, Framework wählen, Test generieren und speichern.","`handleIngestSession()` schreibt die Session unter `recordings/\u003cid\u003e/session.json` und legt den Test unter `generated_tests/` ab.","Audio wird beim Speichern aus dem Bundle entfernt und als `audio.webm` separat abgelegt; `audioUrl` zeigt darauf.","Der Studio-Generator und `extension/generator.js` sind getrennte Implementierungen mit ähnlicher Locator-Logik."],"flow":[{"title":"Session ins Studio bringen","detail":"Entweder lädt `UploadView.tsx` eine JSON-Datei hoch oder die Extension sendet `UPLOAD_LAST_SESSION` an `POST /api/generate-test`."},{"title":"Transkript aufbereiten","detail":"`parseManualTranscript()` zerlegt Text in Segmente, erkennt Assertions und ordnet Segmente Events im Umkreis von acht Sekunden zu."},{"title":"Testcode erzeugen","detail":"`generateTestCode()` baut den Code für das gewählte Framework; `server.ts` speichert Session und Testdatei."},{"title":"Im Workbench prüfen","detail":"`App.tsx` zeigt Timeline, Event-Details, Transkript-Editor und CodeGeneratorPanel; `POST /api/sessions/:id/generate` speichert spätere Änderungen."}],"code":[{"path":"src/shared/generator.ts","language":"ts","lines":"192-205","snippet":"function getPlaywrightTsLocator(meta: ElementMeta): string {\n  if (meta.dataTestId) {\n    return `page.getByTestId('${escapeSingleQuote(meta.dataTestId)}')`;\n  }\n  if (meta.ariaLabel) {\n    return `page.getByLabel('${escapeSingleQuote(meta.ariaLabel)}')`;\n  }\n  if (\n    (meta.tagName === \"button\" || meta.role === \"button\") \u0026\u0026\n    meta.innerText \u0026\u0026\n    meta.innerText.length \u003c= 60\n  ) {\n    return `page.getByRole('button', { name: '${escapeSingleQuote(meta.innerText)}' })`;\n  }","note":"Die Priorität ist deterministisch: Test-IDs und ARIA-Labels schlagen fragile CSS-Selektoren."}],"sources":[{"path":"src/shared/generator.ts","label":"Transkript-Parsing, Locator-Auswahl und Framework-Generierung","lines":"57-170, 192-277, 348-454"},{"path":"extension/generator.js","label":"Browser-seitiger Generator für Review und Exporte","lines":"91-102, 190-225, 319-358"},{"path":"server.ts","label":"API-Routen für Ingest, Transkript, Generate und Extension-ZIP","lines":"155-217, 219-316"},{"path":"src/components/UploadView.tsx","label":"JSON-Datei lesen und als Session hochladen","lines":"34-88"},{"path":"src/App.tsx","label":"React-Workbench und Datenfluss im Studio","lines":"18-64, 143-253, 273-442"},{"path":"extension/background.js","label":"handleUploadLastSession an das Studio","lines":"688-725"}],"checkpoints":["Du kannst die Locator-Priorität in eigenen Worten wiedergeben.","Du weißt, welche drei Test-Frameworks der Studio-Generator unterstützt.","Du kannst den Weg einer hochgeladenen `session.json` bis zur gespeicherten Testdatei beschreiben."]}],"references":[{"title":"README","path":"README.md","note":"Projektüberblick, Funktionsliste, Installations- und Startbefehle"},{"title":"Extension-Manifest","path":"extension/manifest.json","note":"Berechtigungen, Service Worker und Content-Script-Registrierung"},{"title":"Review-Oberfläche","path":"extension/review.html","note":"Markup des Review-Tabs mit Timeline, Inspektor und Export-Aktionen"},{"title":"Express-Server","path":"server.ts","note":"Alle API-Routen, Persistenz und Auslieferung von Extension/SPA"},{"title":"Gemeinsames Datenmodell","path":"src/shared/types.ts","note":"Typen für SessionBundle, RecordedEvent, DOM-Snapshot und Transkript"},{"title":"Archify-Architekturdiagramm","path":".archify/architecture-recordandplay-20261217-121419/recordandplay-architecture.html","note":"Lokal generiertes Architekturdiagramm (nicht versioniert)"},{"title":"Archify-Sequenzdiagramm","path":".archify/sequence-aufnahme-review-20261217-121939/aufnahme-review.html","note":"Lokal generiertes Sequenzdiagramm zu Aufnahme und Review (nicht versioniert)"}]}</script>
+</body>
+</html>
