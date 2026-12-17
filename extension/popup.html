@@ -232,11 +232,174 @@
         background: #fef2f2;
         color: #991b1b;
       }
+      .watch-section {
+        margin-top: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .watch-header-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .watch-site-status {
+        font-size: 11px;
+        font-weight: 600;
+        color: #64748b;
+        white-space: nowrap;
+      }
+      .watch-site-status.active {
+        color: #0284c7;
+      }
+      .watch-quick-row {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .watch-quick-row button {
+        padding: 6px 8px;
+        font-size: 11px;
+      }
+      .watch-input-row {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .watch-input-row input[type="text"] {
+        flex: 1;
+        min-width: 0;
+        padding: 7px 9px;
+        border: 1px solid #cbd5e1;
+        border-radius: 7px;
+        font-size: 11px;
+        color: #0f172a;
+        background: #ffffff;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .watch-input-row input[type="text"]:focus {
+        outline: 2px solid #4f46e5;
+        outline-offset: 1px;
+        border-color: #4f46e5;
+      }
+      .watch-input-row button {
+        width: auto;
+        padding: 7px 10px;
+        font-size: 11px;
+      }
+      .watch-rule-list,
+      .watch-incident-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 8px;
+        max-height: 156px;
+        overflow-y: auto;
+      }
+      .watch-rule-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px;
+        border: 1px solid #e2e8f0;
+        border-radius: 7px;
+        background: #f8fafc;
+      }
+      .watch-rule-left {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+        flex: 1;
+      }
+      .watch-rule-pattern {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: #0f172a;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .watch-rule-pattern.disabled {
+        color: #94a3b8;
+        text-decoration: line-through;
+      }
+      .watch-remove-btn {
+        width: auto;
+        padding: 2px 6px;
+        font-size: 13px;
+        line-height: 1;
+        border-radius: 5px;
+        background: transparent;
+        color: #64748b;
+        border: none;
+      }
+      .watch-remove-btn:hover:not(:disabled) {
+        background: #e2e8f0;
+        color: #dc2626;
+      }
+      .watch-incident-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 9px;
+        border: 1px solid #fecaca;
+        border-radius: 8px;
+        background: #fef2f2;
+      }
+      .watch-incident-info {
+        min-width: 0;
+        flex: 1;
+      }
+      .watch-incident-msg {
+        font-size: 11px;
+        font-weight: 600;
+        color: #991b1b;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .watch-incident-meta {
+        margin-top: 2px;
+        font-size: 10px;
+        color: #64748b;
+        font-variant-numeric: tabular-nums;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .watch-open-btn {
+        width: auto;
+        padding: 6px 9px;
+        font-size: 11px;
+        background: #4f46e5;
+        color: #ffffff;
+        border: none;
+      }
+      .watch-open-btn:hover:not(:disabled) {
+        background: #4338ca;
+      }
+      .watch-link-btn {
+        width: auto;
+        padding: 2px 6px;
+        font-size: 11px;
+        font-weight: 600;
+        background: transparent;
+        color: #64748b;
+        border: none;
+      }
+      .watch-link-btn:hover:not(:disabled) {
+        color: #dc2626;
+      }
     </style>
   </head>
   <body>
     <header class="header">
-      <div class="brand">RecordAndPlay <span class="version-tag">v1.2.7</span></div>
+      <div class="brand">RecordAndPlay <span class="version-tag">v1.3.0</span></div>
       <div id="statusText" class="status-text">Bereit</div>
     </header>
 
@@ -354,8 +517,59 @@
       </details>
     </section>
 
+    <section id="watchSection" class="watch-section">
+      <div class="panel" style="margin-bottom: 0;">
+        <div class="watch-header-row">
+          <label class="checkbox-row" for="watchEnabledCheckbox">
+            <input id="watchEnabledCheckbox" type="checkbox" checked />
+            <span>Auto-Watchlist (3 Schritte + DOM)</span>
+          </label>
+          <span id="watchSiteStatus" class="watch-site-status">Nicht aktiv</span>
+        </div>
+
+        <div id="watchQuickRow" class="watch-quick-row" hidden>
+          <button id="watchQuickOriginBtn" type="button" class="btn-secondary">
+            + Domain überwachen
+          </button>
+          <button id="watchQuickPathBtn" type="button" class="btn-secondary" hidden>
+            + Pfad überwachen
+          </button>
+        </div>
+
+        <div class="watch-input-row">
+          <input
+            id="watchPatternInput"
+            type="text"
+            placeholder="z.B. http://localhost:3000/*"
+            spellcheck="false"
+          />
+          <button id="watchAddBtn" type="button" class="btn-secondary">Hinzufügen</button>
+        </div>
+
+        <div id="watchRuleList" class="watch-rule-list"></div>
+
+        <label class="checkbox-row" for="watchToastCheckbox" style="font-weight: 500; font-size: 11px;">
+          <input id="watchToastCheckbox" type="checkbox" checked />
+          <span>Overlay-Popup bei Fehlern auf Webseite zeigen</span>
+        </label>
+      </div>
+
+      <div id="watchIncidentsPanel" class="panel" style="margin-bottom: 0;" hidden>
+        <div class="watch-header-row" style="margin-bottom: 6px;">
+          <span id="watchIncidentsTitle" style="font-size: 12px; font-weight: 700; color: #0f172a;">
+            Auto-Vorfälle (0)
+          </span>
+          <button id="clearWatchIncidentsBtn" type="button" class="watch-link-btn">
+            Alle löschen
+          </button>
+        </div>
+        <div id="watchIncidentList" class="watch-incident-list" style="margin-bottom: 0;"></div>
+      </div>
+    </section>
+
     <div id="feedbackBox" class="message-box" role="status" aria-live="polite"></div>
 
+    <script src="watchlist-matcher.js"></script>
     <script type="module" src="popup.js"></script>
   </body>
 </html>

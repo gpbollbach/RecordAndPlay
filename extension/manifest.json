@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "RecordAndPlay",
-  "version": "1.2.7",
-  "description": "Zeichnet Browser-Walkthroughs (DOM-Events, Screenshots, JS-Fehler und optionales Audio) für Playwright TypeScript und Live-Replay lokal auf.",
+  "version": "1.3.0",
+  "description": "Zeichnet Browser-Walkthroughs (DOM-Events, Screenshots, JS-Fehler, DOM-Snapshot und optionales Audio) sowie automatische Watchlist-Fehler lokal auf.",
   "permissions": [
     "activeTab",
     "tabs",
@@ -23,7 +23,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "js": ["watchlist-matcher.js", "content.js"],
       "run_at": "document_idle",
       "all_frames": false
     },

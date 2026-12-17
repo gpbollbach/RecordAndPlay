@@ -34,6 +34,15 @@ export interface JsErrorMeta {
   stack?: string | null;
 }
 
+export interface DomSnapshot {
+  capturedAt: string;
+  title?: string;
+  url: string;
+  nodeCount?: number;
+  truncated?: boolean;
+  html: string;
+}
+
 export interface RecordedEvent {
   eventId: string;
   timestampMs: number;
@@ -42,6 +51,7 @@ export interface RecordedEvent {
   value: string | null;
   elementMeta: ElementMeta;
   errorMeta?: JsErrorMeta;
+  domSnapshot?: DomSnapshot | null;
   screenshotDataUrl?: string | null;
   postScreenshotDataUrl?: string | null;
   annotations?: ScreenshotAnnotation[];
@@ -75,6 +85,8 @@ export interface SessionBundle {
   audioMimeType?: string;
   audioBase64?: string;
   audioUrl?: string;
+  captureSource?: "manual" | "watch-auto";
+  matchedRule?: string | null;
   events: RecordedEvent[];
   manualTranscriptRaw?: string;
   transcriptSegments?: TranscriptSegment[];

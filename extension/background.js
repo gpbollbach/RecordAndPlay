@@ -1,9 +1,15 @@
+importScripts("watchlist-matcher.js");
+
 const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
 const DEFAULT_BACKEND_URL = "http://localhost:3000";
 const MIN_CAPTURE_INTERVAL_MS = 520;
 const POST_CAPTURE_DELAY_MS = 600;
 const MAX_JS_ERRORS_PER_SESSION = 50;
 const MIN_JS_ERROR_SCREENSHOT_INTERVAL_MS = 2000;
+const MAX_WATCH_BUFFER_STEPS = 3;
+const WATCH_INCIDENT_BURST_MS = 2500;
+const MAX_WATCH_INCIDENTS = 6;
+const WATCH_JS_ERROR_SCREENSHOT_COOLDOWN_MS = 1200;
 
 let inMemoryLastBundle = null;
 let lastCaptureEpochMs = 0;
@@ -11,10 +17,13 @@ let lastJsErrorShotEpochMs = 0;
 let jsErrorCountInSession = 0;
 let captureQueuePromise = Promise.resolve();
 let stateWriteChain = Promise.resolve();
+let watchWriteChain = Promise.resolve();
 let isRecordingFast = null;
 let preCaptureSlot = null;
 let pendingPostCapture = null;
 const pendingScreenshotAttachments = new Set();
+let cachedWatchConfig = null;
+const watchTabBuffers = new Map();
 
 function getDefaultState() {
   return {
@@ -32,14 +41,190 @@ function getDefaultState() {
   };
 }
 
-function syncActionBadge(status) {
+function getDefaultWatchConfig() {
+  return {
+    enabled: true,
+    showInPageToast: true,
+    rules: [],
+  };
+}
+
+function normalizeWatchConfig(raw) {
+  const matcher = globalThis.RecordAndPlayWatchlist;
+  const base = getDefaultWatchConfig();
+  const input = raw && typeof raw === "object" ? raw : {};
+  const seen = new Set();
+  const rules = [];
+  if (Array.isArray(input.rules)) {
+    for (const item of input.rules) {
+      const patternRaw = typeof item === "string" ? item : item?.pattern;
+      const pattern = matcher
+        ? matcher.normalizeWatchPattern(patternRaw)
+        : String(patternRaw || "").trim();
+      if (!pattern || seen.has(pattern.toLowerCase())) continue;
+      seen.add(pattern.toLowerCase());
+      rules.push({
+        id:
+          (typeof item === "object" && item?.id) ||
+          `rule_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        pattern,
+        enabled: typeof item === "object" && typeof item?.enabled === "boolean" ? item.enabled : true,
+        createdAt: (typeof item === "object" && item?.createdAt) || new Date().toISOString(),
+      });
+    }
+  }
+  return {
+    enabled: typeof input.enabled === "boolean" ? input.enabled : base.enabled,
+    showInPageToast:
+      typeof input.showInPageToast === "boolean" ? input.showInPageToast : base.showInPageToast,
+    rules,
+  };
+}
+
+async function readWatchConfig() {
+  const res = await chrome.storage.local.get(["watchConfig"]);
+  const normalized = normalizeWatchConfig(res.watchConfig);
+  cachedWatchConfig = normalized;
+  return normalized;
+}
+
+async function writeWatchConfig(nextRaw) {
+  const normalized = normalizeWatchConfig(nextRaw);
+  cachedWatchConfig = normalized;
+  await chrome.storage.local.set({ watchConfig: normalized });
+  return normalized;
+}
+
+function getMatchedWatchRuleForUrl(url, watchConfig) {
+  if (!watchConfig?.enabled || !url || !/^https?:/i.test(url)) return null;
+  const matcher = globalThis.RecordAndPlayWatchlist;
+  if (!matcher) return null;
+  return matcher.findMatchingWatchRule(url, watchConfig);
+}
+
+async function readWatchIncidents() {
+  const res = await chrome.storage.local.get(["watchIncidents"]);
+  return Array.isArray(res.watchIncidents) ? res.watchIncidents : [];
+}
+
+async function writeWatchIncidents(incidents) {
+  const trimmed = (Array.isArray(incidents) ? incidents : []).slice(0, MAX_WATCH_INCIDENTS);
+  try {
+    await chrome.storage.local.set({ watchIncidents: trimmed });
+    return trimmed;
+  } catch {
+    // Quota fallback: keep fewer incidents or strip large DOM snapshots from older ones
+    const shrunk = trimmed.slice(0, 3).map((inc, idx) =>
+      idx === 0
+        ? inc
+        : {
+            ...inc,
+            events: (inc.events || []).map((evt) => ({
+              ...evt,
+              domSnapshot: null,
+              screenshotDataUrl: null,
+            })),
+          }
+    );
+    try {
+      await chrome.storage.local.set({ watchIncidents: shrunk });
+      return shrunk;
+    } catch {
+      const latestOnly = trimmed.slice(0, 1);
+      try {
+        await chrome.storage.local.set({ watchIncidents: latestOnly });
+        return latestOnly;
+      } catch {
+        return trimmed;
+      }
+    }
+  }
+}
+
+function summarizeWatchIncident(inc) {
+  const events = Array.isArray(inc?.events) ? inc.events : [];
+  const errorEvents = events.filter((e) => e.eventType === "js-error");
+  const lastError = errorEvents[errorEvents.length - 1] || null;
+  const priorStepCount = events.filter((e) => e.eventType !== "js-error").length;
+  const hasDomSnapshot = events.some((e) => Boolean(e.domSnapshot?.html));
+  return {
+    sessionId: inc.sessionId,
+    recordedAt: inc.recordedAt,
+    startUrl: inc.startUrl,
+    matchedRule: inc.matchedRule || null,
+    priorStepCount,
+    errorCount: errorEvents.length,
+    hasDomSnapshot,
+    headline: lastError?.errorMeta?.message || "JavaScript-Fehler",
+    errorKind: lastError?.errorMeta?.kind || "runtime-error",
+  };
+}
+
+function getOrCreateWatchTabBuffer(tabId) {
+  let buf = watchTabBuffers.get(tabId);
+  if (!buf) {
+    buf = {
+      steps: [],
+      pendingPromises: new Set(),
+      preCaptureSlot: null,
+      activeIncidentId: null,
+      lastErrorEpochMs: 0,
+      lastErrorShotEpochMs: 0,
+    };
+    watchTabBuffers.set(tabId, buf);
+  }
+  return buf;
+}
+
+async function ensureWatchScriptsOnTab(tabId, url) {
+  if (tabId == null || !url || !/^https?:/i.test(url)) return;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["page-error-monitor.js"],
+      world: "MAIN",
+    });
+  } catch {
+    // Ignore restricted pages
+  }
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["watchlist-matcher.js", "content.js"],
+    });
+  } catch {
+    // Ignore restricted pages
+  }
+}
+
+async function syncBadgeForActiveTab(activeUrlOverride = null) {
+  if (!chrome.action) return;
+  try {
+    const watchConfig = cachedWatchConfig || (await readWatchConfig());
+    let targetUrl = activeUrlOverride;
+    if (!targetUrl) {
+      const activeTab = await getActiveTab();
+      targetUrl = activeTab?.url || "";
+    }
+    if (getMatchedWatchRuleForUrl(targetUrl, watchConfig)) {
+      void chrome.action.setBadgeText({ text: "MON" });
+      void chrome.action.setBadgeBackgroundColor({ color: "#0284C7" });
+    } else {
+      void chrome.action.setBadgeText({ text: "" });
+    }
+  } catch {
+    // Ignore badge errors
+  }
+}
+
+function syncActionBadge(status, activeUrlOverride = null) {
   if (!chrome.action) return;
   try {
     if (status === "recording") {
       void chrome.action.setBadgeText({ text: "REC" });
       void chrome.action.setBadgeBackgroundColor({ color: "#DC2626" });
     } else {
-      void chrome.action.setBadgeText({ text: "" });
+      void syncBadgeForActiveTab(activeUrlOverride);
     }
   } catch {
     // Ignore badge API errors
@@ -47,11 +232,45 @@ function syncActionBadge(status) {
 }
 
 chrome.runtime.onStartup?.addListener(() => {
-  readState().then((s) => syncActionBadge(s.status)).catch(() => {});
+  Promise.all([readState(), readWatchConfig()])
+    .then(([s]) => syncActionBadge(s.status))
+    .catch(() => {});
 });
 
 chrome.runtime.onInstalled?.addListener(() => {
-  readState().then((s) => syncActionBadge(s.status)).catch(() => {});
+  Promise.all([readState(), readWatchConfig()])
+    .then(([s]) => syncActionBadge(s.status))
+    .catch(() => {});
+});
+
+chrome.tabs?.onRemoved.addListener((tabId) => {
+  watchTabBuffers.delete(tabId);
+});
+
+chrome.tabs?.onActivated.addListener(({ tabId }) => {
+  if (isRecordingFast === true) return;
+  chrome.tabs
+    .get(tabId)
+    .then((tab) => syncActionBadge("idle", tab?.url || ""))
+    .catch(() => {});
+});
+
+chrome.tabs?.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (!changeInfo.url && changeInfo.status !== "complete") return;
+  const url = tab?.url || changeInfo.url || "";
+  (async () => {
+    const watchConfig = cachedWatchConfig || (await readWatchConfig());
+    const matched = getMatchedWatchRuleForUrl(url, watchConfig);
+    if (!matched) {
+      watchTabBuffers.delete(tabId);
+    } else if (changeInfo.status === "complete") {
+      await ensureWatchScriptsOnTab(tabId, url);
+    }
+    chrome.tabs.sendMessage(tabId, { type: "WATCH_URL_CHANGED", url }).catch(() => {});
+    if (tab?.active && isRecordingFast !== true) {
+      syncActionBadge("idle", url);
+    }
+  })().catch(() => {});
 });
 
 async function readState() {
@@ -974,6 +1193,28 @@ async function handleStartReplay(payload, originTabId = null) {
   return { ok: true, replayState };
 }
 
+async function openOrFocusReviewTab(bundleToPush = null) {
+  const reviewUrl = chrome.runtime.getURL("review.html");
+  const tabs = await chrome.tabs.query({ url: reviewUrl });
+  if (tabs.length > 0 && tabs[0].id != null) {
+    const existingTabId = tabs[0].id;
+    await chrome.tabs.update(existingTabId, { active: true });
+    if (tabs[0].windowId != null) {
+      await chrome.windows.update(tabs[0].windowId, { focused: true }).catch(() => {});
+    }
+    if (bundleToPush) {
+      chrome.runtime
+        .sendMessage({ type: "LOAD_BUNDLE_INTO_REVIEW", bundle: bundleToPush })
+        .catch(() => {});
+      chrome.tabs
+        .sendMessage(existingTabId, { type: "LOAD_BUNDLE_INTO_REVIEW", bundle: bundleToPush })
+        .catch(() => {});
+    }
+    return;
+  }
+  await chrome.tabs.create({ url: reviewUrl, active: true });
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.target === "offscreen") {
     return false;
@@ -1078,15 +1319,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === "OPEN_REVIEW_TAB") {
-    const reviewUrl = chrome.runtime.getURL("review.html");
-    chrome.tabs
-      .query({ url: reviewUrl })
-      .then((tabs) => {
-        if (tabs.length > 0 && tabs[0].id != null) {
-          return chrome.tabs.update(tabs[0].id, { active: true });
-        }
-        return chrome.tabs.create({ url: reviewUrl });
-      })
+    openOrFocusReviewTab(null)
       .then(() => sendResponse({ ok: true }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
@@ -1366,6 +1599,434 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     mutatePromise
       .then(() => sendResponse({ ok: true }))
       .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message?.type === "GET_ACTIVE_TAB_INFO") {
+    (async () => {
+      const tab = await getActiveTab();
+      const watchConfig = cachedWatchConfig || (await readWatchConfig());
+      const url = tab?.url || "";
+      const matched = getMatchedWatchRuleForUrl(url, watchConfig);
+      const matcher = globalThis.RecordAndPlayWatchlist;
+      const suggestions = matcher ? matcher.suggestPatternsForUrl(url) : [];
+      return {
+        ok: true,
+        url,
+        title: tab?.title || "",
+        matchedRule: matched?.pattern || null,
+        suggestions,
+      };
+    })()
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === "GET_WATCH_STATE") {
+    (async () => {
+      const [watchConfig, incidents] = await Promise.all([readWatchConfig(), readWatchIncidents()]);
+      return {
+        ok: true,
+        watchConfig,
+        incidents: incidents.map(summarizeWatchIncident),
+      };
+    })()
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === "UPDATE_WATCH_CONFIG") {
+    (async () => {
+      const nextConfig = await writeWatchConfig(message.watchConfig);
+      const activeTab = await getActiveTab();
+      if (isRecordingFast !== true) {
+        syncActionBadge("idle", activeTab?.url || "");
+      }
+      if (activeTab?.id && activeTab.url && getMatchedWatchRuleForUrl(activeTab.url, nextConfig)) {
+        await ensureWatchScriptsOnTab(activeTab.id, activeTab.url);
+        chrome.tabs
+          .sendMessage(activeTab.id, { type: "WATCH_URL_CHANGED", url: activeTab.url })
+          .catch(() => {});
+      }
+      return { ok: true, watchConfig: nextConfig };
+    })()
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === "CLEAR_WATCH_INCIDENTS") {
+    watchWriteChain = watchWriteChain
+      .then(async () => {
+        await chrome.storage.local.remove(["watchIncidents"]);
+        for (const buf of watchTabBuffers.values()) {
+          buf.activeIncidentId = null;
+          buf.lastErrorEpochMs = 0;
+        }
+        return { ok: true, incidents: [] };
+      })
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === "OPEN_WATCH_INCIDENT") {
+    (async () => {
+      const incidents = await readWatchIncidents();
+      const target =
+        (message.incidentId
+          ? incidents.find((inc) => inc.sessionId === message.incidentId)
+          : incidents[0]) || incidents[0];
+      if (!target) {
+        return { ok: false, error: "Auto-Vorfall nicht gefunden oder bereits gelöscht." };
+      }
+
+      inMemoryLastBundle = target;
+      try {
+        await chrome.storage.local.set({ lastFullBundle: target });
+      } catch {
+        // Quota overflow ignored; inMemoryLastBundle holds full bundle
+      }
+
+      await mutateState((state) => ({
+        ...state,
+        status: state.status === "idle" ? "stopped" : state.status,
+        lastBundleMeta: {
+          sessionId: target.sessionId,
+          recordedAt: target.recordedAt,
+          startUrl: target.startUrl,
+          durationMs: target.durationMs || 0,
+          captureSource: target.captureSource || "watch-auto",
+          matchedRule: target.matchedRule || null,
+          hasAudio: Boolean(target.audioBase64 && target.audioBase64.length > 0),
+          events: (target.events || []).map(
+            ({ screenshotDataUrl: _omit, postScreenshotDataUrl: _omitPost, domSnapshot: _omitDom, ...rest }) =>
+              rest
+          ),
+        },
+        hasBufferedBundle: true,
+      }));
+
+      await openOrFocusReviewTab(target);
+      return { ok: true, sessionId: target.sessionId };
+    })()
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === "WATCH_PRE_CAPTURE") {
+    const tabId = sender?.tab?.id ?? null;
+    const windowId = sender?.tab?.windowId ?? null;
+    const tabUrl = sender?.tab?.url || "";
+    if (isRecordingFast === true || tabId == null) {
+      sendResponse({ ok: false });
+      return false;
+    }
+
+    (async () => {
+      const watchConfig = cachedWatchConfig || (await readWatchConfig());
+      if (!getMatchedWatchRuleForUrl(tabUrl, watchConfig)) {
+        return { ok: false };
+      }
+      const buf = getOrCreateWatchTabBuffer(tabId);
+      const now = Date.now();
+      if (
+        buf.preCaptureSlot &&
+        !buf.preCaptureSlot.usedByClick &&
+        now - buf.preCaptureSlot.startedAtEpochMs < 220
+      ) {
+        return { ok: true, reused: true };
+      }
+      buf.preCaptureSlot = {
+        startedAtEpochMs: now,
+        promise: captureVisibleTabRateLimited(windowId),
+        usedByClick: false,
+        clickConsumedAtMs: 0,
+      };
+      return { ok: true };
+    })()
+      .then((res) => sendResponse(res))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message?.type === "WATCH_BUFFER_EVENT") {
+    const payload = message.payload;
+    const tabId = sender?.tab?.id ?? null;
+    const windowId = sender?.tab?.windowId ?? null;
+    const targetUrl = payload?.url || sender?.tab?.url || "";
+    if (!payload || isRecordingFast === true || tabId == null) {
+      sendResponse({ ok: false });
+      return false;
+    }
+
+    (async () => {
+      const watchConfig = cachedWatchConfig || (await readWatchConfig());
+      const matched = getMatchedWatchRuleForUrl(targetUrl, watchConfig);
+      if (!matched) return { ok: false };
+
+      const buf = getOrCreateWatchTabBuffer(tabId);
+      const now = Date.now();
+      const slot = buf.preCaptureSlot;
+      const matchesSlot = slot && now - slot.startedAtEpochMs <= 1800;
+      let screenshotPromise = null;
+
+      if (payload.eventType === "click") {
+        if (matchesSlot && !slot.usedByClick) {
+          slot.usedByClick = true;
+          slot.clickConsumedAtMs = now;
+          screenshotPromise = slot.promise;
+        } else {
+          screenshotPromise = captureVisibleTabRateLimited(windowId);
+        }
+      } else if (payload.eventType === "submit") {
+        if (
+          matchesSlot &&
+          (!slot.usedByClick || (slot.clickConsumedAtMs > 0 && now - slot.clickConsumedAtMs <= 350))
+        ) {
+          slot.usedByClick = true;
+          if (!slot.clickConsumedAtMs) slot.clickConsumedAtMs = now;
+          screenshotPromise = slot.promise;
+        } else {
+          screenshotPromise = captureVisibleTabRateLimited(windowId);
+        }
+      } else if (payload.eventType === "change") {
+        if (matchesSlot && now - slot.startedAtEpochMs <= 350) {
+          screenshotPromise = slot.promise;
+        } else {
+          screenshotPromise = captureVisibleTabRateLimited(windowId);
+        }
+      } else {
+        screenshotPromise = captureVisibleTabRateLimited(windowId);
+      }
+
+      const step = {
+        eventId: payload.eventId,
+        clientEpochMs: payload.clientEpochMs || now,
+        timestampMs: 0,
+        eventType: payload.eventType,
+        url: targetUrl,
+        value: payload.value ?? null,
+        elementMeta: payload.elementMeta,
+        screenshotDataUrl: null,
+        postScreenshotDataUrl: null,
+      };
+
+      buf.steps.push(step);
+      if (buf.steps.length > MAX_WATCH_BUFFER_STEPS) {
+        buf.steps.splice(0, buf.steps.length - MAX_WATCH_BUFFER_STEPS);
+      }
+
+      if (screenshotPromise) {
+        const attachPromise = screenshotPromise
+          .then((dataUrl) => {
+            if (dataUrl) {
+              step.screenshotDataUrl = dataUrl;
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            buf.pendingPromises.delete(attachPromise);
+          });
+        buf.pendingPromises.add(attachPromise);
+      }
+
+      return { ok: true, bufferedCount: buf.steps.length };
+    })()
+      .then((res) => sendResponse(res))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message?.type === "WATCH_JS_ERROR") {
+    const payload = message.payload;
+    const tabId = sender?.tab?.id ?? null;
+    const windowId = sender?.tab?.windowId ?? null;
+    const targetUrl = payload?.url || sender?.tab?.url || "";
+    if (!payload || isRecordingFast === true || tabId == null) {
+      sendResponse({ ok: false });
+      return false;
+    }
+
+    const rawErr = payload.errorMeta || {};
+    const errorMeta = {
+      kind: ["runtime-error", "unhandled-rejection", "console-error"].includes(rawErr.kind)
+        ? rawErr.kind
+        : "runtime-error",
+      message: String(rawErr.message || "Unbekannter JavaScript-Fehler").slice(0, 500),
+      source: rawErr.source ? String(rawErr.source).slice(0, 260) : null,
+      lineno: typeof rawErr.lineno === "number" ? rawErr.lineno : null,
+      colno: typeof rawErr.colno === "number" ? rawErr.colno : null,
+      stack: rawErr.stack ? String(rawErr.stack).slice(0, 2000) : null,
+    };
+
+    watchWriteChain = watchWriteChain.then(async () => {
+      const watchConfig = cachedWatchConfig || (await readWatchConfig());
+      const matched = getMatchedWatchRuleForUrl(targetUrl, watchConfig);
+      if (!matched) {
+        return { ok: false };
+      }
+
+      const buf = getOrCreateWatchTabBuffer(tabId);
+      const now = Date.now();
+      const errorEpochMs = payload.clientEpochMs || now;
+
+      let errorScreenshotPromise = null;
+      if (now - buf.lastErrorShotEpochMs >= WATCH_JS_ERROR_SCREENSHOT_COOLDOWN_MS) {
+        buf.lastErrorShotEpochMs = now;
+        errorScreenshotPromise = captureVisibleTabRateLimited(windowId);
+      }
+
+      // Let pending pre-step screenshots settle briefly before freezing the incident
+      if (buf.pendingPromises.size > 0) {
+        await Promise.race([
+          Promise.allSettled(Array.from(buf.pendingPromises)),
+          sleep(750),
+        ]);
+      }
+      const errorScreenshotDataUrl = errorScreenshotPromise ? await errorScreenshotPromise : null;
+
+      const domSnapshot =
+        payload.domSnapshot && typeof payload.domSnapshot.html === "string"
+          ? {
+              capturedAt: payload.domSnapshot.capturedAt || new Date(errorEpochMs).toISOString(),
+              title: String(payload.domSnapshot.title || ""),
+              url: String(payload.domSnapshot.url || targetUrl),
+              nodeCount: Number(payload.domSnapshot.nodeCount || 0),
+              truncated: Boolean(payload.domSnapshot.truncated),
+              html: payload.domSnapshot.html,
+            }
+          : null;
+
+      const incidents = await readWatchIncidents();
+      const canBundle =
+        buf.activeIncidentId &&
+        now - buf.lastErrorEpochMs <= WATCH_INCIDENT_BURST_MS &&
+        incidents.some((inc) => inc.sessionId === buf.activeIncidentId);
+
+      if (canBundle) {
+        const idx = incidents.findIndex((inc) => inc.sessionId === buf.activeIncidentId);
+        const targetInc = incidents[idx];
+        const existingErrorCount = (targetInc.events || []).filter(
+          (e) => e.eventType === "js-error"
+        ).length;
+        if (existingErrorCount < 15) {
+          const baseEpochMs = new Date(targetInc.recordedAt).getTime() || errorEpochMs;
+          const nextErrorEvent = {
+            eventId: payload.eventId,
+            timestampMs: Math.max(0, errorEpochMs - baseEpochMs),
+            eventType: "js-error",
+            url: targetUrl,
+            value: null,
+            errorMeta,
+            elementMeta: {
+              tagName: "window",
+              id: null,
+              name: null,
+              dataTestId: null,
+              ariaLabel: null,
+              placeholder: null,
+              role: null,
+              inputType: null,
+              innerText: errorMeta.message,
+              cssSelector: errorMeta.kind,
+              outerHTML: errorMeta.stack || errorMeta.message,
+            },
+            screenshotDataUrl: errorScreenshotDataUrl || null,
+            postScreenshotDataUrl: null,
+            domSnapshot,
+          };
+          const updatedInc = {
+            ...targetInc,
+            durationMs: Math.max(targetInc.durationMs || 0, nextErrorEvent.timestampMs),
+            events: [...(targetInc.events || []), nextErrorEvent],
+          };
+          const nextList = [updatedInc, ...incidents.filter((_, i) => i !== idx)];
+          await writeWatchIncidents(nextList);
+          buf.lastErrorEpochMs = now;
+          const priorStepCount = updatedInc.events.filter((e) => e.eventType !== "js-error").length;
+          return {
+            ok: true,
+            incidentId: updatedInc.sessionId,
+            bundled: true,
+            errorCount: existingErrorCount + 1,
+            priorStepCount,
+            hasDomSnapshot: updatedInc.events.some((e) => Boolean(e.domSnapshot?.html)),
+            showInPageToast: watchConfig.showInPageToast !== false,
+          };
+        }
+      }
+
+      const priorStepsRaw = buf.steps.slice(-MAX_WATCH_BUFFER_STEPS);
+      const baseEpochMs =
+        priorStepsRaw.length > 0 ? priorStepsRaw[0].clientEpochMs || errorEpochMs : errorEpochMs;
+
+      const normalizedSteps = priorStepsRaw.map(
+        ({ clientEpochMs, ...stepRest }) => ({
+          ...stepRest,
+          timestampMs: Math.max(0, (clientEpochMs || baseEpochMs) - baseEpochMs),
+        })
+      );
+
+      const errorEvent = {
+        eventId: payload.eventId,
+        timestampMs: Math.max(0, errorEpochMs - baseEpochMs),
+        eventType: "js-error",
+        url: targetUrl,
+        value: null,
+        errorMeta,
+        elementMeta: {
+          tagName: "window",
+          id: null,
+          name: null,
+          dataTestId: null,
+          ariaLabel: null,
+          placeholder: null,
+          role: null,
+          inputType: null,
+          innerText: errorMeta.message,
+          cssSelector: errorMeta.kind,
+          outerHTML: errorMeta.stack || errorMeta.message,
+        },
+        screenshotDataUrl: errorScreenshotDataUrl || null,
+        postScreenshotDataUrl: null,
+        domSnapshot,
+      };
+
+      const incidentId = `watch_${new Date(errorEpochMs).toISOString().replace(/[:.]/g, "-")}_${Math.random().toString(36).slice(2, 6)}`;
+      const incident = {
+        sessionId: incidentId,
+        recordedAt: new Date(baseEpochMs).toISOString(),
+        startUrl: normalizedSteps[0]?.url || targetUrl,
+        durationMs: Math.max(0, errorEpochMs - baseEpochMs),
+        audioMimeType: "audio/webm",
+        audioBase64: "",
+        captureSource: "watch-auto",
+        matchedRule: matched.pattern,
+        events: [...normalizedSteps, errorEvent],
+      };
+
+      await writeWatchIncidents([incident, ...incidents]);
+      buf.activeIncidentId = incidentId;
+      buf.lastErrorEpochMs = now;
+
+      return {
+        ok: true,
+        incidentId,
+        bundled: false,
+        errorCount: 1,
+        priorStepCount: normalizedSteps.length,
+        hasDomSnapshot: Boolean(domSnapshot?.html),
+        showInPageToast: watchConfig.showInPageToast !== false,
+      };
+    });
+
+    watchWriteChain
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err?.message || "Watch error failed." }));
     return true;
   }
 

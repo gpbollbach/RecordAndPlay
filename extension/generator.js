@@ -195,6 +195,11 @@ export function generateBugReportMarkdown(session, replayState = null) {
     `# Bug-Repro / Walkthrough: ${session?.sessionId || "recording"}`,
     ``,
     `- **Start-URL**: ${session?.startUrl || events[0]?.url || "—"}`,
+    ...(session?.captureSource === "watch-auto"
+      ? [
+          `- **Erfassungsmodus**: Auto-Watchlist${session?.matchedRule ? ` (\`${session.matchedRule}\`)` : ""}`,
+        ]
+      : []),
     `- **Aufgenommen am**: ${session?.recordedAt ? new Date(session.recordedAt).toLocaleString("de-DE") : "—"}`,
     `- **Dauer**: ${formatMs(session?.durationMs || 0)}`,
     `- **Replay-Status**: ${replayState?.status && replayState.status !== "idle" ? replayState.status : "Noch nicht abgespielt"}`,
@@ -216,6 +221,12 @@ export function generateBugReportMarkdown(session, replayState = null) {
       }
       if (evt.url) {
         lines.push(`   - URL: ${evt.url}`);
+      }
+      if (evt.domSnapshot && typeof evt.domSnapshot.html === "string") {
+        const kb = Math.max(1, Math.round(evt.domSnapshot.html.length / 1024));
+        lines.push(
+          `   - DOM-Snapshot: ${evt.domSnapshot.nodeCount || "?"} Elemente (${kb} KB)${evt.domSnapshot.truncated ? " (gekürzt bei 1,5 MB)" : ""}`
+        );
       }
     } else {
       const meta = evt.elementMeta || {};
@@ -316,6 +327,8 @@ export function generateStandaloneReviewHtml(session, options = {}) {
     recordedAt: session?.recordedAt || null,
     startUrl: session?.startUrl || "",
     durationMs: Number(session?.durationMs || 0),
+    captureSource: session?.captureSource || "manual",
+    matchedRule: session?.matchedRule || null,
     audioMimeType: session?.audioMimeType || "audio/webm",
     audioBase64: session?.audioBase64 || "",
     events: Array.isArray(session?.events) ? session.events : [],
@@ -773,6 +786,40 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         border-color: #fecaca;
       }
       .meta-box div { margin-top: 4px; word-break: break-all; }
+      .dom-snapshot-box {
+        grid-column: 1 / -1;
+        background: #f8fafc;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-size: 12px;
+      }
+      .dom-snapshot-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .dom-snapshot-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .dom-snapshot-pre {
+        margin: 8px 0 0;
+        padding: 8px 10px;
+        background: #0f172a;
+        color: #e2e8f0;
+        border-radius: 6px;
+        font-size: 11px;
+        line-height: 1.45;
+        max-height: 220px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
       .code-view {
         background: #0f172a;
         color: #f8fafc;
@@ -1005,7 +1052,11 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         var generatedTest = payload.generatedTest || { filename: "test.spec.ts", code: "" };
         var bugReport = payload.bugReport || { filename: "bug-report.md", markdown: "" };
 
-        var selectedEventId = events[0] ? events[0].eventId : null;
+        var initialAutoErr =
+          session.captureSource === "watch-auto"
+            ? events.find(function (e) { return e.eventType === "js-error"; })
+            : null;
+        var selectedEventId = initialAutoErr ? initialAutoErr.eventId : (events[0] ? events[0].eventId : null);
         var activePlaybackEventId = null;
         var currentFilter = "all";
         var currentArtifact = "code";
@@ -1240,6 +1291,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
                 flags.push("Bild geschwärzt");
               }
               if (evt.value === "***MASKED***") flags.push("Maskiert");
+              if (evt.domSnapshot && evt.domSnapshot.html) flags.push("DOM");
               if (evt.expectedAssertion && String(evt.expectedAssertion).trim()) flags.push("Assertion");
               if (evt.pauseBeforeInput) flags.push("Pause");
               var summary = stepResultSummary(stepResults[evt.eventId]);
@@ -1438,6 +1490,37 @@ export function generateStandaloneReviewHtml(session, options = {}) {
                 '<div><span style="color:#64748b;">URL:</span> <span class="mono">' + esc(evt.url || "—") + '</span></div>' +
                 '<div class="mono" style="margin-top:6px;padding:6px 8px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;font-size:11px;max-height:92px;overflow:auto;">' + esc(meta.outerHTML || "") + '</div>' +
               '</div>';
+          }
+
+          if (evt.domSnapshot && typeof evt.domSnapshot.html === "string") {
+            var snap = evt.domSnapshot;
+            var kb = Math.max(1, Math.round(snap.html.length / 1024));
+            var infoParts = [];
+            if (snap.nodeCount) infoParts.push(snap.nodeCount + " Elemente");
+            infoParts.push(kb + " KB");
+            if (snap.truncated) infoParts.push("gekürzt bei 1,5 MB");
+            var domBox = document.createElement("div");
+            domBox.className = "dom-snapshot-box";
+            domBox.innerHTML =
+              '<div class="dom-snapshot-head">' +
+                '<div><strong>DOM-Abbild zum Fehlerzeitpunkt</strong>' +
+                  '<span class="mono" style="margin-left:8px;font-size:11px;color:#64748b;">' + esc(infoParts.join(" · ")) + '</span>' +
+                '</div>' +
+                '<div class="dom-snapshot-actions">' +
+                  '<button type="button" class="btn-secondary" style="padding:4px 9px;font-size:11px;" data-dom-action="copy">DOM kopieren</button>' +
+                  '<button type="button" class="btn-secondary" style="padding:4px 9px;font-size:11px;" data-dom-action="download">DOM als .html laden</button>' +
+                '</div>' +
+              '</div>' +
+              '<pre class="dom-snapshot-pre mono"></pre>';
+            var preEl = domBox.querySelector(".dom-snapshot-pre");
+            if (preEl) {
+              var maxPreview = 120000;
+              preEl.textContent =
+                snap.html.length > maxPreview
+                  ? snap.html.slice(0, maxPreview) + "\\n\\n... [Vorschau bei 120.000 Zeichen gekürzt — vollständiges HTML über Kopieren / .html laden]"
+                  : snap.html;
+            }
+            selectorMetaGrid.appendChild(domBox);
           }
         }
 
@@ -1695,8 +1778,12 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         var dateLabel = session.recordedAt ? new Date(session.recordedAt).toLocaleString("de-DE") : "—";
         var startUrlText = session.startUrl || (events[0] && events[0].url) || "—";
         replayStartUrlLabel.textContent = "Start-URL: " + startUrlText;
+        var watchPrefix =
+          session.captureSource === "watch-auto"
+            ? "Auto-Vorfall" + (session.matchedRule ? " (" + session.matchedRule + ")" : "") + " · "
+            : "";
         sessionMetaLine.textContent =
-          (session.sessionId || "recording") + " · " + events.length + " Events · " + fmtMs(session.durationMs || 0) + " · " + dateLabel + (session.startUrl ? " · " + session.startUrl : "");
+          watchPrefix + (session.sessionId || "recording") + " · " + events.length + " Events · " + fmtMs(session.durationMs || 0) + " · " + dateLabel + (session.startUrl ? " · " + session.startUrl : "");
 
         overridePasswordModeSelect.addEventListener("change", function () {
           var isTemp = overridePasswordModeSelect.value === "temporary";
@@ -1797,6 +1884,26 @@ export function generateStandaloneReviewHtml(session, options = {}) {
           if (mode === "pre" || mode === "post") {
             shotModeByEventId[selectedEventId] = mode;
             renderInspector();
+          }
+        });
+
+        selectorMetaGrid.addEventListener("click", function (event) {
+          var domBtn = event.target.closest("[data-dom-action]");
+          if (!domBtn || !selectedEventId) return;
+          var evt = events.find(function (e) { return e.eventId === selectedEventId; });
+          var html = evt && evt.domSnapshot && evt.domSnapshot.html;
+          if (!html) return;
+          var action = domBtn.getAttribute("data-dom-action");
+          if (action === "copy") {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(html).then(function () {
+                showBanner("DOM-Snapshot in die Zwischenablage kopiert.");
+              }).catch(function () {
+                showBanner("Kopieren blockiert — bitte als .html herunterladen.");
+              });
+            }
+          } else if (action === "download") {
+            triggerDownload(html, "text/html;charset=utf-8", "dom-snapshot-" + (evt.eventId || "error") + ".html");
           }
         });
 

@@ -30,8 +30,26 @@ const backendUrlInput = document.getElementById("backendUrl");
 const uploadServerBtn = document.getElementById("uploadServerBtn");
 const feedbackBox = document.getElementById("feedbackBox");
 
+const watchSectionEl = document.getElementById("watchSection");
+const watchEnabledCheckbox = document.getElementById("watchEnabledCheckbox");
+const watchToastCheckbox = document.getElementById("watchToastCheckbox");
+const watchSiteStatusEl = document.getElementById("watchSiteStatus");
+const watchQuickRowEl = document.getElementById("watchQuickRow");
+const watchQuickOriginBtn = document.getElementById("watchQuickOriginBtn");
+const watchQuickPathBtn = document.getElementById("watchQuickPathBtn");
+const watchPatternInput = document.getElementById("watchPatternInput");
+const watchAddBtn = document.getElementById("watchAddBtn");
+const watchRuleListEl = document.getElementById("watchRuleList");
+const watchIncidentsPanelEl = document.getElementById("watchIncidentsPanel");
+const watchIncidentsTitleEl = document.getElementById("watchIncidentsTitle");
+const clearWatchIncidentsBtn = document.getElementById("clearWatchIncidentsBtn");
+const watchIncidentListEl = document.getElementById("watchIncidentList");
+
 let timerIntervalId = null;
 let currentState = null;
+let currentWatchConfig = { enabled: true, showInPageToast: true, rules: [] };
+let currentWatchIncidents = [];
+let currentTabInfo = { url: "", matchedRule: null, suggestions: [] };
 
 function formatDuration(ms) {
   const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
@@ -157,9 +175,278 @@ function renderState(state) {
     stopBtn.disabled = true;
   }
 
+  if (watchSectionEl) {
+    watchSectionEl.hidden = state.status === "recording";
+  }
+
   micPermissionBtn.textContent = state.micGranted
     ? "Mikrofon freigegeben (erneut prüfen)"
     : "Mikrofon-Berechtigung prüfen / freigeben";
+}
+
+function formatIncidentTime(iso) {
+  try {
+    return new Date(iso).toLocaleTimeString("de-DE", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
+function shortenUrlLabel(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    return `${u.host}${u.pathname}`;
+  } catch {
+    return String(rawUrl || "");
+  }
+}
+
+function renderWatchState() {
+  if (!watchRuleListEl) return;
+  const rules = Array.isArray(currentWatchConfig?.rules) ? currentWatchConfig.rules : [];
+  watchEnabledCheckbox.checked = currentWatchConfig?.enabled !== false;
+  watchToastCheckbox.checked = currentWatchConfig?.showInPageToast !== false;
+
+  const matcher = globalThis.RecordAndPlayWatchlist;
+  const matched =
+    currentWatchConfig?.enabled !== false && matcher && currentTabInfo.url
+      ? matcher.findMatchingWatchRule(currentTabInfo.url, currentWatchConfig)
+      : null;
+
+  if (!currentTabInfo.url || !/^https?:/i.test(currentTabInfo.url)) {
+    watchSiteStatusEl.textContent = "Keine Web-URL";
+    watchSiteStatusEl.className = "watch-site-status";
+  } else if (currentWatchConfig?.enabled === false) {
+    watchSiteStatusEl.textContent = "Pausiert";
+    watchSiteStatusEl.className = "watch-site-status";
+  } else if (matched) {
+    watchSiteStatusEl.textContent = "Aktiv für diese Seite";
+    watchSiteStatusEl.className = "watch-site-status active";
+  } else {
+    watchSiteStatusEl.textContent = "Seite nicht überwacht";
+    watchSiteStatusEl.className = "watch-site-status";
+  }
+
+  const suggestions = Array.isArray(currentTabInfo.suggestions) ? currentTabInfo.suggestions : [];
+  if (suggestions.length > 0) {
+    watchQuickRowEl.hidden = false;
+    const originSuggestion = suggestions[0];
+    const originExists = rules.some(
+      (r) => r.pattern.toLowerCase() === originSuggestion.pattern.toLowerCase()
+    );
+    watchQuickOriginBtn.textContent = originExists
+      ? "Domain bereits aktiv"
+      : originSuggestion.label;
+    watchQuickOriginBtn.disabled = originExists;
+    watchQuickOriginBtn.dataset.pattern = originSuggestion.pattern;
+
+    if (suggestions[1]) {
+      const pathSuggestion = suggestions[1];
+      const pathExists = rules.some(
+        (r) => r.pattern.toLowerCase() === pathSuggestion.pattern.toLowerCase()
+      );
+      watchQuickPathBtn.hidden = false;
+      watchQuickPathBtn.textContent = pathExists ? "Pfad bereits aktiv" : pathSuggestion.label;
+      watchQuickPathBtn.disabled = pathExists;
+      watchQuickPathBtn.dataset.pattern = pathSuggestion.pattern;
+    } else {
+      watchQuickPathBtn.hidden = true;
+    }
+  } else {
+    watchQuickRowEl.hidden = true;
+  }
+
+  watchRuleListEl.innerHTML = "";
+  if (rules.length === 0) {
+    const emptyEl = document.createElement("div");
+    emptyEl.className = "hint";
+    emptyEl.style.marginTop = "0";
+    emptyEl.textContent =
+      "Noch keine URLs hinterlegt. Sub-URLs & Wildcards (*) werden automatisch abgedeckt.";
+    watchRuleListEl.appendChild(emptyEl);
+  } else {
+    for (const rule of rules) {
+      const row = document.createElement("div");
+      row.className = "watch-rule-item";
+
+      const left = document.createElement("label");
+      left.className = "watch-rule-left";
+      left.style.marginBottom = "0";
+      left.style.cursor = "pointer";
+
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = rule.enabled !== false;
+      chk.addEventListener("change", () => {
+        void updateWatchConfig({
+          ...currentWatchConfig,
+          rules: rules.map((r) =>
+            r.id === rule.id ? { ...r, enabled: Boolean(chk.checked) } : r
+          ),
+        });
+      });
+
+      const txt = document.createElement("span");
+      txt.className = `watch-rule-pattern${rule.enabled === false ? " disabled" : ""}`;
+      txt.title = rule.pattern;
+      txt.textContent = rule.pattern;
+
+      left.appendChild(chk);
+      left.appendChild(txt);
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "watch-remove-btn";
+      delBtn.title = "Regel entfernen";
+      delBtn.textContent = "×";
+      delBtn.addEventListener("click", () => {
+        void updateWatchConfig({
+          ...currentWatchConfig,
+          rules: rules.filter((r) => r.id !== rule.id),
+        });
+      });
+
+      row.appendChild(left);
+      row.appendChild(delBtn);
+      watchRuleListEl.appendChild(row);
+    }
+  }
+
+  const incidents = Array.isArray(currentWatchIncidents) ? currentWatchIncidents : [];
+  if (incidents.length === 0) {
+    watchIncidentsPanelEl.hidden = true;
+    watchIncidentListEl.innerHTML = "";
+  } else {
+    watchIncidentsPanelEl.hidden = false;
+    watchIncidentsTitleEl.textContent = `Auto-Vorfälle (${incidents.length})`;
+    watchIncidentListEl.innerHTML = "";
+
+    for (const inc of incidents) {
+      const card = document.createElement("div");
+      card.className = "watch-incident-item";
+
+      const info = document.createElement("div");
+      info.className = "watch-incident-info";
+
+      const msg = document.createElement("div");
+      msg.className = "watch-incident-msg";
+      msg.title = inc.headline || "JavaScript-Fehler";
+      msg.textContent = inc.headline || "JavaScript-Fehler";
+
+      const meta = document.createElement("div");
+      meta.className = "watch-incident-meta";
+      const parts = [
+        formatIncidentTime(inc.recordedAt),
+        `${inc.priorStepCount ?? 0} Schritte`,
+        inc.errorCount > 1 ? `${inc.errorCount} Fehler` : null,
+        inc.hasDomSnapshot ? "DOM" : null,
+        shortenUrlLabel(inc.startUrl),
+      ].filter(Boolean);
+      meta.textContent = parts.join(" · ");
+
+      info.appendChild(msg);
+      info.appendChild(meta);
+
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "watch-open-btn";
+      openBtn.textContent = "Öffnen";
+      openBtn.addEventListener("click", async () => {
+        clearFeedback();
+        openBtn.disabled = true;
+        try {
+          const res = await sendBackgroundMessage({
+            type: "OPEN_WATCH_INCIDENT",
+            incidentId: inc.sessionId,
+          });
+          if (!res?.ok) {
+            throw new Error(res?.error || "Vorfall konnte nicht geöffnet werden.");
+          }
+        } catch (err) {
+          showFeedback(err.message, "error");
+        } finally {
+          openBtn.disabled = false;
+        }
+      });
+
+      card.appendChild(info);
+      card.appendChild(openBtn);
+      watchIncidentListEl.appendChild(card);
+    }
+  }
+}
+
+async function updateWatchConfig(nextConfig) {
+  const res = await sendBackgroundMessage({
+    type: "UPDATE_WATCH_CONFIG",
+    watchConfig: nextConfig,
+  });
+  if (res?.ok && res.watchConfig) {
+    currentWatchConfig = res.watchConfig;
+  }
+  const tabInfo = await sendBackgroundMessage({ type: "GET_ACTIVE_TAB_INFO" }).catch(() => null);
+  if (tabInfo?.ok) {
+    currentTabInfo = tabInfo;
+  }
+  renderWatchState();
+}
+
+async function addWatchPattern(rawPattern) {
+  clearFeedback();
+  const matcher = globalThis.RecordAndPlayWatchlist;
+  const normalized = matcher
+    ? matcher.normalizeWatchPattern(rawPattern)
+    : String(rawPattern || "").trim();
+  if (!normalized) {
+    showFeedback("Bitte eine gültige URL oder ein Pattern (z.B. http://localhost:3000/*) eingeben.", "error");
+    return;
+  }
+  const existing = Array.isArray(currentWatchConfig?.rules) ? currentWatchConfig.rules : [];
+  if (existing.some((r) => r.pattern.toLowerCase() === normalized.toLowerCase())) {
+    showFeedback(`Regel „${normalized}“ ist bereits vorhanden.`, "info");
+    return;
+  }
+  const nextRules = [
+    ...existing,
+    {
+      id: `rule_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      pattern: normalized,
+      enabled: true,
+      createdAt: new Date().toISOString(),
+    },
+  ];
+  await updateWatchConfig({
+    ...currentWatchConfig,
+    enabled: true,
+    rules: nextRules,
+  });
+  if (watchPatternInput) {
+    watchPatternInput.value = "";
+  }
+  showFeedback(`Watchlist-Regel „${normalized}“ aktiviert.`, "success");
+}
+
+async function loadWatchState() {
+  try {
+    const [watchRes, tabRes] = await Promise.all([
+      sendBackgroundMessage({ type: "GET_WATCH_STATE" }),
+      sendBackgroundMessage({ type: "GET_ACTIVE_TAB_INFO" }),
+    ]);
+    if (watchRes?.ok) {
+      currentWatchConfig = watchRes.watchConfig || currentWatchConfig;
+      currentWatchIncidents = Array.isArray(watchRes.incidents) ? watchRes.incidents : [];
+    }
+    if (tabRes?.ok) {
+      currentTabInfo = tabRes;
+    }
+    renderWatchState();
+  } catch {
+    // Ignore transient watch load errors
+  }
 }
 
 async function loadInitialState() {
@@ -360,10 +647,74 @@ resetBtn.addEventListener("click", async () => {
   if (res?.state) renderState(res.state);
 });
 
+if (watchEnabledCheckbox) {
+  watchEnabledCheckbox.addEventListener("change", () => {
+    void updateWatchConfig({
+      ...currentWatchConfig,
+      enabled: Boolean(watchEnabledCheckbox.checked),
+    });
+  });
+}
+
+if (watchToastCheckbox) {
+  watchToastCheckbox.addEventListener("change", () => {
+    void updateWatchConfig({
+      ...currentWatchConfig,
+      showInPageToast: Boolean(watchToastCheckbox.checked),
+    });
+  });
+}
+
+if (watchQuickOriginBtn) {
+  watchQuickOriginBtn.addEventListener("click", () => {
+    const p = watchQuickOriginBtn.dataset.pattern;
+    if (p) void addWatchPattern(p);
+  });
+}
+
+if (watchQuickPathBtn) {
+  watchQuickPathBtn.addEventListener("click", () => {
+    const p = watchQuickPathBtn.dataset.pattern;
+    if (p) void addWatchPattern(p);
+  });
+}
+
+if (watchAddBtn) {
+  watchAddBtn.addEventListener("click", () => {
+    void addWatchPattern(watchPatternInput?.value || "");
+  });
+}
+
+if (watchPatternInput) {
+  watchPatternInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void addWatchPattern(watchPatternInput.value);
+    }
+  });
+}
+
+if (clearWatchIncidentsBtn) {
+  clearWatchIncidentsBtn.addEventListener("click", async () => {
+    clearFeedback();
+    const res = await sendBackgroundMessage({ type: "CLEAR_WATCH_INCIDENTS" });
+    if (res?.ok) {
+      currentWatchIncidents = [];
+      renderWatchState();
+      showFeedback("Auto-Vorfälle geleert.", "info");
+    }
+  });
+}
+
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName === "local" && changes.recordingState) {
+  if (areaName !== "local") return;
+  if (changes.recordingState) {
     loadInitialState();
+  }
+  if (changes.watchConfig || changes.watchIncidents) {
+    void loadWatchState();
   }
 });
 
 loadInitialState();
+void loadWatchState();

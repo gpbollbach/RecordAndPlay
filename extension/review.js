@@ -697,6 +697,47 @@ function renderInspector() {
     `;
   }
 
+  if (evt.domSnapshot && typeof evt.domSnapshot.html === "string") {
+    const snap = evt.domSnapshot;
+    const kb = Math.max(1, Math.round(snap.html.length / 1024));
+    const domBox = document.createElement("div");
+    domBox.className = "dom-snapshot-box";
+    const metaInfo = [
+      snap.nodeCount ? `${snap.nodeCount} Elemente` : null,
+      `${kb} KB`,
+      snap.truncated ? "gekürzt bei 1,5 MB" : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    domBox.innerHTML = `
+      <div class="dom-snapshot-head">
+        <div>
+          <strong>DOM-Abbild zum Fehlerzeitpunkt</strong>
+          <span class="mono" style="margin-left: 8px; font-size: 11px; color: #64748b;">${escapeHtml(metaInfo)}</span>
+        </div>
+        <div class="dom-snapshot-actions">
+          <button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 11px;" data-dom-action="copy">
+            DOM kopieren
+          </button>
+          <button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 11px;" data-dom-action="download">
+            DOM als .html laden
+          </button>
+        </div>
+      </div>
+      <pre class="dom-snapshot-pre mono"></pre>
+    `;
+    const preEl = domBox.querySelector(".dom-snapshot-pre");
+    if (preEl) {
+      const maxPreviewChars = 120000;
+      preEl.textContent =
+        snap.html.length > maxPreviewChars
+          ? `${snap.html.slice(0, maxPreviewChars)}\n\n... [Vorschau bei 120.000 Zeichen gekürzt — vollständiges HTML über „DOM kopieren“ oder „DOM als .html laden“]`
+          : snap.html;
+    }
+    selectorMetaGrid.appendChild(domBox);
+  }
+
   stepEditor.hidden = false;
   stepTimeLabel.textContent = formatMs(evt.timestampMs);
   stepNoteInput.value = evt.spokenNote || "";
@@ -826,6 +867,7 @@ function renderTimeline() {
         flags.push("Bild geschwärzt");
       }
       if (evt.value === "***MASKED***") flags.push("Maskiert");
+      if (evt.domSnapshot?.html) flags.push("DOM");
       if (hasAssertion) flags.push("Assertion");
       if (evt.pauseBeforeInput) flags.push("Pause");
 
@@ -904,11 +946,19 @@ function loadBundleIntoUi(bundle) {
   topDownloadHtmlBtn.disabled = false;
   topDownloadCodeBtn.disabled = false;
 
-  selectedEventId = bundle.events[0]?.eventId ?? null;
+  const firstAutoErr =
+    bundle.captureSource === "watch-auto"
+      ? bundle.events.find((e) => e.eventType === "js-error")
+      : null;
+  selectedEventId = firstAutoErr?.eventId ?? bundle.events[0]?.eventId ?? null;
   testNameInput.value = bundle.sessionId || "walkthrough";
   const startUrl = bundle.startUrl || bundle.events[0]?.url || "—";
   replayStartUrlLabel.textContent = `Start-URL: ${startUrl}`;
-  sessionMetaLine.textContent = `${bundle.sessionId} · ${bundle.events.length} Events · ${formatMs(
+  const watchLabel =
+    bundle.captureSource === "watch-auto"
+      ? `Auto-Vorfall${bundle.matchedRule ? ` (${bundle.matchedRule})` : ""} · `
+      : "";
+  sessionMetaLine.textContent = `${watchLabel}${bundle.sessionId} · ${bundle.events.length} Events · ${formatMs(
     bundle.durationMs || 0
   )} · Playwright TS`;
 
@@ -1005,6 +1055,13 @@ focusReplayTabBtn.addEventListener("click", async () => {
 });
 
 chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type === "LOAD_BUNDLE_INTO_REVIEW" && message.bundle) {
+    currentReplayState = null;
+    loadBundleIntoUi(message.bundle);
+    showBanner("Auto-Vorfall geladen.");
+    return;
+  }
+
   if (message?.type === "REPLAY_STATE_UPDATE" && message.replayState) {
     currentReplayState = message.replayState;
     if (
@@ -1016,6 +1073,28 @@ chrome.runtime.onMessage.addListener((message) => {
     }
     renderReplayControls();
     renderTimeline();
+  }
+});
+
+selectorMetaGrid.addEventListener("click", async (event) => {
+  const domBtn = event.target.closest("[data-dom-action]");
+  if (!domBtn || !currentBundle || !selectedEventId) return;
+  const evt = currentBundle.events.find((e) => e.eventId === selectedEventId);
+  const html = evt?.domSnapshot?.html;
+  if (!html) return;
+
+  const action = domBtn.getAttribute("data-dom-action");
+  if (action === "copy") {
+    try {
+      await navigator.clipboard.writeText(html);
+      showBanner("DOM-Snapshot in die Zwischenablage kopiert.");
+    } catch {
+      showBanner("Kopieren fehlgeschlagen — bitte als .html herunterladen.");
+    }
+  } else if (action === "download") {
+    const filename = `dom-snapshot-${evt.eventId || Date.now()}.html`;
+    triggerDownload(new Blob([html], { type: "text/html;charset=utf-8" }), filename);
+    showBanner(`${filename} heruntergeladen.`);
   }
 });
 
