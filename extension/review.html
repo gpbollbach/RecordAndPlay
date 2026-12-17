@@ -168,23 +168,70 @@
         gap: 18px;
       }
       .empty-state {
-        max-width: 560px;
-        margin: 48px auto;
+        max-width: 640px;
+        margin: 40px auto;
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 12px;
-        padding: 28px;
-        text-align: center;
+        padding: 28px 32px;
       }
       .empty-state h1 {
         margin: 0 0 8px;
-        font-size: 18px;
+        font-size: 19px;
       }
       .empty-state p {
         margin: 0 0 18px;
         font-size: 13px;
         color: var(--muted);
+        line-height: 1.55;
+      }
+      .empty-howto {
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+        padding: 16px 0;
+        margin: 0 0 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .empty-howto-title {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--text);
+      }
+      .empty-howto-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .empty-howto-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        font-size: 13px;
+        color: #334155;
         line-height: 1.5;
+      }
+      .empty-howto-num {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--accent);
+        flex-shrink: 0;
+        margin-top: 1px;
+      }
+      .empty-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .empty-actions-note {
+        font-size: 12px;
+        color: var(--muted);
       }
       .grid {
         display: grid;
@@ -915,11 +962,41 @@
       <div id="emptyState" class="empty-state" hidden>
         <h1>Noch keine lokale Aufnahme im Speicher</h1>
         <p>
-          Starte und stoppe eine Aufnahme über das RecordAndPlay-Popup oder lade hier eine zuvor gespeicherte <code class="mono">session.json</code> direkt vom Computer.
+          Sobald du eine Aufnahme gestoppt oder einen Vorfall auf einer monitorten Seite geöffnet hast, erscheint deine komplette Auswertung mit Screenshots, Replay und Code-Export direkt hier.
         </p>
-        <button id="emptyOpenJsonBtn" class="btn-primary" type="button">
-          session.json auswählen
-        </button>
+
+        <div class="empty-howto">
+          <div class="empty-howto-title">So nutzt du die Extension:</div>
+          <ol class="empty-howto-list">
+            <li class="empty-howto-item">
+              <span class="empty-howto-num mono">01.</span>
+              <span>
+                <strong>Webseite öffnen:</strong> Rufe im Browser die Webseite oder Web-App auf, die du testen oder beobachten möchtest.
+              </span>
+            </li>
+            <li class="empty-howto-item">
+              <span class="empty-howto-num mono">02.</span>
+              <span>
+                <strong>Extension anklicken:</strong> Klicke oben rechts in der Chrome-Leiste auf das <strong>RecordAndPlay</strong>-Symbol.
+              </span>
+            </li>
+            <li class="empty-howto-item">
+              <span class="empty-howto-num mono">03.</span>
+              <span>
+                <strong>Monitoren oder manuell aufnehmen:</strong> Füge die Seite bei Bedarf über <strong>+ Domain überwachen</strong> zur Liste der monitorten Webseiten hinzu – oder klicke auf <strong>Aufnahme starten</strong> und beende sie mit <strong>Aufnahme stoppen &amp; Review öffnen</strong>.
+              </span>
+            </li>
+          </ol>
+        </div>
+
+        <div class="empty-actions">
+          <span class="empty-actions-note">
+            Oder eine bereits exportierte <code class="mono">session.json</code> laden:
+          </span>
+          <button id="emptyOpenJsonBtn" class="btn-primary" type="button">
+            session.json auswählen
+          </button>
+        </div>
       </div>
 
       <div id="workbenchContainer" class="workbench-wrap" hidden>
