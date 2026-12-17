@@ -199,6 +199,10 @@ export function generateBugReportMarkdown(session, replayState = null) {
       ? [
           `- **Erfassungsmodus**: Auto-Watchlist${session?.matchedRule ? ` (\`${session.matchedRule}\`)` : ""}`,
         ]
+      : session?.captureSource === "watch-buffer"
+      ? [
+          `- **Erfassungsmodus**: Watch-Ringpuffer${session?.matchedRule ? ` (\`${session.matchedRule}\`)` : ""}`,
+        ]
       : []),
     `- **Aufgenommen am**: ${session?.recordedAt ? new Date(session.recordedAt).toLocaleString("de-DE") : "—"}`,
     `- **Dauer**: ${formatMs(session?.durationMs || 0)}`,
@@ -1781,6 +1785,8 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         var watchPrefix =
           session.captureSource === "watch-auto"
             ? "Auto-Vorfall" + (session.matchedRule ? " (" + session.matchedRule + ")" : "") + " · "
+            : session.captureSource === "watch-buffer"
+            ? "Watch-Ringpuffer" + (session.matchedRule ? " (" + session.matchedRule + ")" : "") + " · "
             : "";
         sessionMetaLine.textContent =
           watchPrefix + (session.sessionId || "recording") + " · " + events.length + " Events · " + fmtMs(session.durationMs || 0) + " · " + dateLabel + (session.startUrl ? " · " + session.startUrl : "");

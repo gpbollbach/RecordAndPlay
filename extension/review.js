@@ -957,6 +957,8 @@ function loadBundleIntoUi(bundle) {
   const watchLabel =
     bundle.captureSource === "watch-auto"
       ? `Auto-Vorfall${bundle.matchedRule ? ` (${bundle.matchedRule})` : ""} · `
+      : bundle.captureSource === "watch-buffer"
+      ? `Watch-Ringpuffer${bundle.matchedRule ? ` (${bundle.matchedRule})` : ""} · `
       : "";
   sessionMetaLine.textContent = `${watchLabel}${bundle.sessionId} · ${bundle.events.length} Events · ${formatMs(
     bundle.durationMs || 0
@@ -1058,7 +1060,11 @@ chrome.runtime.onMessage.addListener((message) => {
   if (message?.type === "LOAD_BUNDLE_INTO_REVIEW" && message.bundle) {
     currentReplayState = null;
     loadBundleIntoUi(message.bundle);
-    showBanner("Auto-Vorfall geladen.");
+    showBanner(
+      message.bundle.captureSource === "watch-buffer"
+        ? "Watch-Ringpuffer geladen."
+        : "Auto-Vorfall geladen."
+    );
     return;
   }
 

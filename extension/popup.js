@@ -34,6 +34,10 @@ const watchSectionEl = document.getElementById("watchSection");
 const watchEnabledCheckbox = document.getElementById("watchEnabledCheckbox");
 const watchToastCheckbox = document.getElementById("watchToastCheckbox");
 const watchSiteStatusEl = document.getElementById("watchSiteStatus");
+const watchLiveBarEl = document.getElementById("watchLiveBar");
+const watchBufferCountEl = document.getElementById("watchBufferCount");
+const watchSlotRowEl = document.getElementById("watchSlotRow");
+const watchOpenReviewNowBtn = document.getElementById("watchOpenReviewNowBtn");
 const watchQuickRowEl = document.getElementById("watchQuickRow");
 const watchQuickOriginBtn = document.getElementById("watchQuickOriginBtn");
 const watchQuickPathBtn = document.getElementById("watchQuickPathBtn");
@@ -49,7 +53,14 @@ let timerIntervalId = null;
 let currentState = null;
 let currentWatchConfig = { enabled: true, showInPageToast: true, rules: [] };
 let currentWatchIncidents = [];
-let currentTabInfo = { url: "", matchedRule: null, suggestions: [] };
+let currentTabInfo = {
+  tabId: null,
+  url: "",
+  matchedRule: null,
+  bufferedStepCount: 0,
+  maxBufferSteps: 3,
+  suggestions: [],
+};
 
 function formatDuration(ms) {
   const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
@@ -224,11 +235,34 @@ function renderWatchState() {
     watchSiteStatusEl.textContent = "Pausiert";
     watchSiteStatusEl.className = "watch-site-status";
   } else if (matched) {
-    watchSiteStatusEl.textContent = "Aktiv für diese Seite";
+    watchSiteStatusEl.textContent = "Überwacht";
     watchSiteStatusEl.className = "watch-site-status active";
   } else {
     watchSiteStatusEl.textContent = "Seite nicht überwacht";
     watchSiteStatusEl.className = "watch-site-status";
+  }
+
+  if (watchLiveBarEl) {
+    if (matched) {
+      const maxSteps = Number(currentTabInfo.maxBufferSteps || 3);
+      const stepCount = Math.min(maxSteps, Math.max(0, Number(currentTabInfo.bufferedStepCount || 0)));
+      watchLiveBarEl.hidden = false;
+      if (watchBufferCountEl) {
+        watchBufferCountEl.textContent = `${stepCount} / ${maxSteps} Schritte gepuffert`;
+      }
+      if (watchSlotRowEl) {
+        Array.from(watchSlotRowEl.querySelectorAll("[data-slot]")).forEach((slotEl) => {
+          const idx = Number(slotEl.getAttribute("data-slot") || 0);
+          slotEl.classList.toggle("filled", idx <= stepCount);
+        });
+      }
+      if (watchOpenReviewNowBtn) {
+        watchOpenReviewNowBtn.textContent =
+          stepCount > 0 ? `In Review öffnen (${stepCount})` : "Review-Tab öffnen";
+      }
+    } else {
+      watchLiveBarEl.hidden = true;
+    }
   }
 
   const suggestions = Array.isArray(currentTabInfo.suggestions) ? currentTabInfo.suggestions : [];
@@ -705,6 +739,39 @@ if (clearWatchIncidentsBtn) {
     }
   });
 }
+
+if (watchOpenReviewNowBtn) {
+  watchOpenReviewNowBtn.addEventListener("click", async () => {
+    clearFeedback();
+    watchOpenReviewNowBtn.disabled = true;
+    try {
+      const res = await sendBackgroundMessage({
+        type: "OPEN_WATCH_BUFFER",
+        tabId: currentTabInfo.tabId ?? null,
+      });
+      if (!res?.ok) {
+        throw new Error(res?.error || "Review-Tab konnte nicht geöffnet werden.");
+      }
+    } catch (err) {
+      showFeedback(err.message, "error");
+    } finally {
+      watchOpenReviewNowBtn.disabled = false;
+    }
+  });
+}
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (
+    message?.type === "WATCH_BUFFER_UPDATED" &&
+    (currentTabInfo.tabId == null || message.tabId === currentTabInfo.tabId)
+  ) {
+    currentTabInfo = {
+      ...currentTabInfo,
+      bufferedStepCount: Number(message.stepCount || 0),
+    };
+    renderWatchState();
+  }
+});
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;

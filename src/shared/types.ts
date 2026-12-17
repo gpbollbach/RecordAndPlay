@@ -85,7 +85,7 @@ export interface SessionBundle {
   audioMimeType?: string;
   audioBase64?: string;
   audioUrl?: string;
-  captureSource?: "manual" | "watch-auto";
+  captureSource?: "manual" | "watch-auto" | "watch-buffer";
   matchedRule?: string | null;
   events: RecordedEvent[];
   manualTranscriptRaw?: string;

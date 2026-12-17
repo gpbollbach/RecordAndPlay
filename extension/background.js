@@ -197,34 +197,43 @@ async function ensureWatchScriptsOnTab(tabId, url) {
   }
 }
 
-async function syncBadgeForActiveTab(activeUrlOverride = null) {
+async function syncBadgeForActiveTab(activeUrlOverride = null, activeTabIdOverride = null) {
   if (!chrome.action) return;
   try {
     const watchConfig = cachedWatchConfig || (await readWatchConfig());
     let targetUrl = activeUrlOverride;
-    if (!targetUrl) {
+    let targetTabId = activeTabIdOverride;
+    if (!targetUrl || targetTabId == null) {
       const activeTab = await getActiveTab();
-      targetUrl = activeTab?.url || "";
+      if (!targetUrl) targetUrl = activeTab?.url || "";
+      if (targetTabId == null) targetTabId = activeTab?.id ?? null;
     }
     if (getMatchedWatchRuleForUrl(targetUrl, watchConfig)) {
-      void chrome.action.setBadgeText({ text: "MON" });
+      const buf = targetTabId != null ? watchTabBuffers.get(targetTabId) : null;
+      const stepCount = Math.min(MAX_WATCH_BUFFER_STEPS, buf?.steps?.length || 0);
+      void chrome.action.setBadgeText({ text: stepCount > 0 ? `M:${stepCount}` : "MON" });
       void chrome.action.setBadgeBackgroundColor({ color: "#0284C7" });
+      void chrome.action.setTitle?.({
+        title: `RecordAndPlay — Überwacht (${stepCount}/${MAX_WATCH_BUFFER_STEPS} Schritte im Ringpuffer)`,
+      });
     } else {
       void chrome.action.setBadgeText({ text: "" });
+      void chrome.action.setTitle?.({ title: "RecordAndPlay" });
     }
   } catch {
     // Ignore badge errors
   }
 }
 
-function syncActionBadge(status, activeUrlOverride = null) {
+function syncActionBadge(status, activeUrlOverride = null, activeTabIdOverride = null) {
   if (!chrome.action) return;
   try {
     if (status === "recording") {
       void chrome.action.setBadgeText({ text: "REC" });
       void chrome.action.setBadgeBackgroundColor({ color: "#DC2626" });
+      void chrome.action.setTitle?.({ title: "RecordAndPlay — Aufnahme läuft" });
     } else {
-      void syncBadgeForActiveTab(activeUrlOverride);
+      void syncBadgeForActiveTab(activeUrlOverride, activeTabIdOverride);
     }
   } catch {
     // Ignore badge API errors
@@ -251,7 +260,7 @@ chrome.tabs?.onActivated.addListener(({ tabId }) => {
   if (isRecordingFast === true) return;
   chrome.tabs
     .get(tabId)
-    .then((tab) => syncActionBadge("idle", tab?.url || ""))
+    .then((tab) => syncActionBadge("idle", tab?.url || "", tab?.id ?? tabId))
     .catch(() => {});
 });
 
@@ -268,7 +277,7 @@ chrome.tabs?.onUpdated.addListener((tabId, changeInfo, tab) => {
     }
     chrome.tabs.sendMessage(tabId, { type: "WATCH_URL_CHANGED", url }).catch(() => {});
     if (tab?.active && isRecordingFast !== true) {
-      syncActionBadge("idle", url);
+      syncActionBadge("idle", url, tabId);
     }
   })().catch(() => {});
 });
@@ -1610,11 +1619,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const matched = getMatchedWatchRuleForUrl(url, watchConfig);
       const matcher = globalThis.RecordAndPlayWatchlist;
       const suggestions = matcher ? matcher.suggestPatternsForUrl(url) : [];
+      const buf = tab?.id != null ? watchTabBuffers.get(tab.id) : null;
+      const bufferedStepCount = matched
+        ? Math.min(MAX_WATCH_BUFFER_STEPS, buf?.steps?.length || 0)
+        : 0;
       return {
         ok: true,
+        tabId: tab?.id ?? null,
         url,
         title: tab?.title || "",
         matchedRule: matched?.pattern || null,
+        bufferedStepCount,
+        maxBufferSteps: MAX_WATCH_BUFFER_STEPS,
         suggestions,
       };
     })()
@@ -1711,6 +1727,81 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       await openOrFocusReviewTab(target);
       return { ok: true, sessionId: target.sessionId };
+    })()
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === "OPEN_WATCH_BUFFER") {
+    (async () => {
+      const activeTab = message.tabId != null ? null : await getActiveTab();
+      const targetTabId = message.tabId ?? activeTab?.id ?? null;
+      const buf = targetTabId != null ? watchTabBuffers.get(targetTabId) : null;
+      if (!buf || buf.steps.length === 0) {
+        await openOrFocusReviewTab(null);
+        return { ok: true, stepCount: 0 };
+      }
+
+      if (buf.pendingPromises.size > 0) {
+        await Promise.race([Promise.allSettled(Array.from(buf.pendingPromises)), sleep(650)]);
+      }
+
+      const stepsRaw = buf.steps.slice(-MAX_WATCH_BUFFER_STEPS);
+      const now = Date.now();
+      const baseEpochMs = stepsRaw[0]?.clientEpochMs || now;
+      const lastEpochMs = stepsRaw[stepsRaw.length - 1]?.clientEpochMs || baseEpochMs;
+      const events = stepsRaw.map(({ clientEpochMs, ...rest }) => ({
+        ...rest,
+        timestampMs: Math.max(0, (clientEpochMs || baseEpochMs) - baseEpochMs),
+      }));
+
+      const watchConfig = cachedWatchConfig || (await readWatchConfig());
+      const tab = targetTabId != null ? await chrome.tabs.get(targetTabId).catch(() => null) : activeTab;
+      const targetUrl = events[0]?.url || tab?.url || "";
+      const matched = getMatchedWatchRuleForUrl(targetUrl, watchConfig);
+
+      const sessionId = `watch_live_${new Date(now).toISOString().replace(/[:.]/g, "-")}`;
+      const bundle = {
+        sessionId,
+        recordedAt: new Date(baseEpochMs).toISOString(),
+        startUrl: targetUrl,
+        durationMs: Math.max(0, lastEpochMs - baseEpochMs),
+        audioMimeType: "audio/webm",
+        audioBase64: "",
+        captureSource: "watch-buffer",
+        matchedRule: matched?.pattern || null,
+        events,
+      };
+
+      inMemoryLastBundle = bundle;
+      try {
+        await chrome.storage.local.set({ lastFullBundle: bundle });
+      } catch {
+        // Quota overflow ignored; inMemoryLastBundle holds full bundle
+      }
+
+      await mutateState((state) => ({
+        ...state,
+        status: state.status === "idle" ? "stopped" : state.status,
+        lastBundleMeta: {
+          sessionId: bundle.sessionId,
+          recordedAt: bundle.recordedAt,
+          startUrl: bundle.startUrl,
+          durationMs: bundle.durationMs,
+          captureSource: "watch-buffer",
+          matchedRule: bundle.matchedRule,
+          hasAudio: false,
+          events: bundle.events.map(
+            ({ screenshotDataUrl: _omit, postScreenshotDataUrl: _omitPost, domSnapshot: _omitDom, ...rest }) =>
+              rest
+          ),
+        },
+        hasBufferedBundle: true,
+      }));
+
+      await openOrFocusReviewTab(bundle);
+      return { ok: true, stepCount: events.length, sessionId: bundle.sessionId };
     })()
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
@@ -1833,6 +1924,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           });
         buf.pendingPromises.add(attachPromise);
       }
+
+      chrome.tabs
+        .get(tabId)
+        .then((tab) => {
+          if (tab?.active && isRecordingFast !== true) {
+            syncBadgeForActiveTab(tab.url || targetUrl, tabId);
+          }
+        })
+        .catch(() => {});
+
+      chrome.runtime
+        .sendMessage({
+          type: "WATCH_BUFFER_UPDATED",
+          tabId,
+          stepCount: buf.steps.length,
+        })
+        .catch(() => {});
 
       return { ok: true, bufferedCount: buf.steps.length };
     })()
