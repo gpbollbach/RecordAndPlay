@@ -66,6 +66,46 @@
         gap: 8px;
         flex-shrink: 0;
       }
+      .gear-menu-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+      .btn-icon-gear {
+        padding: 7px 9px;
+        min-width: 34px;
+        height: 32px;
+      }
+      .gear-dropdown {
+        position: absolute;
+        top: calc(100% + 6px);
+        right: 0;
+        min-width: 210px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.08);
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        z-index: 40;
+      }
+      .gear-menu-item {
+        width: 100%;
+        justify-content: flex-start;
+        text-align: left;
+        padding: 8px 10px;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--text);
+        border: none;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .gear-menu-item:hover:not(:disabled) {
+        background: #f1f5f9;
+      }
       button,
       .file-label {
         display: inline-flex;
@@ -834,25 +874,37 @@
       </div>
       <div id="sessionMetaLine" class="top-meta">Ohne Server · Playwright TypeScript</div>
       <div class="top-actions">
-        <label class="file-label btn-secondary" for="openJsonInput">
-          session.json öffnen
-        </label>
         <input id="openJsonInput" type="file" accept=".json,application/json" hidden />
         <button id="topDownloadAudioBtn" class="btn-secondary" type="button" hidden>
           Audio (.webm)
         </button>
-        <button id="topDownloadJsonBtn" class="btn-secondary" type="button" disabled>
-          session.json
+        <button id="topDownloadHtmlBtn" class="btn-primary" type="button" disabled>
+          Download Schritte als html
         </button>
-        <button id="topDownloadDomBtn" class="btn-secondary" type="button" hidden>
-          DOM (.html)
-        </button>
-        <button id="topDownloadHtmlBtn" class="btn-secondary" type="button" disabled>
-          Review als HTML (.html)
-        </button>
-        <button id="topDownloadCodeBtn" class="btn-primary" type="button" disabled>
-          Playwright (.spec.ts) laden
-        </button>
+        <div id="topSettingsWrap" class="gear-menu-wrap">
+          <button
+            id="topSettingsBtn"
+            class="btn-secondary btn-icon-gear"
+            type="button"
+            aria-label="Session-Optionen"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            title="Session-Optionen (session.json)"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+          <div id="topSettingsMenu" class="gear-dropdown" role="menu" hidden>
+            <button id="topOpenJsonBtn" class="gear-menu-item" type="button" role="menuitem">
+              session.json öffnen
+            </button>
+            <button id="topDownloadJsonBtn" class="gear-menu-item" type="button" role="menuitem" disabled>
+              session.json speichern
+            </button>
+          </div>
+        </div>
       </div>
     </header>
 

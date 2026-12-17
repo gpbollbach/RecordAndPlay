@@ -11,9 +11,11 @@ const openJsonInput = document.getElementById("openJsonInput");
 const emptyOpenJsonBtn = document.getElementById("emptyOpenJsonBtn");
 const topDownloadAudioBtn = document.getElementById("topDownloadAudioBtn");
 const topDownloadJsonBtn = document.getElementById("topDownloadJsonBtn");
-const topDownloadDomBtn = document.getElementById("topDownloadDomBtn");
 const topDownloadHtmlBtn = document.getElementById("topDownloadHtmlBtn");
-const topDownloadCodeBtn = document.getElementById("topDownloadCodeBtn");
+const topSettingsWrap = document.getElementById("topSettingsWrap");
+const topSettingsBtn = document.getElementById("topSettingsBtn");
+const topSettingsMenu = document.getElementById("topSettingsMenu");
+const topOpenJsonBtn = document.getElementById("topOpenJsonBtn");
 
 const emptyState = document.getElementById("emptyState");
 const workbenchContainer = document.getElementById("workbenchContainer");
@@ -894,10 +896,8 @@ function loadBundleIntoUi(bundle) {
     topDownloadAudioBtn.hidden = true;
     topDownloadAudioBtn.disabled = true;
     topDownloadJsonBtn.disabled = true;
-    if (topDownloadDomBtn) topDownloadDomBtn.hidden = true;
     if (downloadDomHtmlBtn) downloadDomHtmlBtn.hidden = true;
     topDownloadHtmlBtn.disabled = true;
-    topDownloadCodeBtn.disabled = true;
     sessionMetaLine.textContent = "Ohne Server · Playwright TypeScript";
     return;
   }
@@ -906,13 +906,8 @@ function loadBundleIntoUi(bundle) {
   workbenchContainer.hidden = false;
   topDownloadJsonBtn.disabled = false;
   topDownloadHtmlBtn.disabled = false;
-  topDownloadCodeBtn.disabled = false;
 
   const hasAnyDom = Boolean(findPrimaryDomSnapshot(bundle));
-  if (topDownloadDomBtn) {
-    topDownloadDomBtn.hidden = !hasAnyDom;
-    topDownloadDomBtn.disabled = !hasAnyDom;
-  }
   if (downloadDomHtmlBtn) {
     downloadDomHtmlBtn.hidden = !hasAnyDom;
     downloadDomHtmlBtn.disabled = !hasAnyDom;
@@ -1646,7 +1641,6 @@ function downloadCurrentCode() {
 }
 
 downloadCodeBtn.addEventListener("click", downloadCurrentCode);
-topDownloadCodeBtn.addEventListener("click", downloadCurrentCode);
 
 copyCodeBtn.addEventListener("click", async () => {
   if (!currentBundle) return;
@@ -1697,8 +1691,37 @@ function downloadPrimaryDomSnapshot() {
 if (downloadDomHtmlBtn) {
   downloadDomHtmlBtn.addEventListener("click", downloadPrimaryDomSnapshot);
 }
-if (topDownloadDomBtn) {
-  topDownloadDomBtn.addEventListener("click", downloadPrimaryDomSnapshot);
+
+function setSettingsMenuOpen(open) {
+  if (!topSettingsMenu || !topSettingsBtn) return;
+  topSettingsMenu.hidden = !open;
+  topSettingsBtn.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
+if (topSettingsBtn && topSettingsMenu) {
+  topSettingsBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setSettingsMenuOpen(topSettingsMenu.hidden);
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!topSettingsMenu.hidden && topSettingsWrap && !topSettingsWrap.contains(event.target)) {
+      setSettingsMenuOpen(false);
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !topSettingsMenu.hidden) {
+      setSettingsMenuOpen(false);
+    }
+  });
+}
+
+if (topOpenJsonBtn) {
+  topOpenJsonBtn.addEventListener("click", () => {
+    setSettingsMenuOpen(false);
+    openJsonInput.click();
+  });
 }
 
 topDownloadAudioBtn.addEventListener("click", () => {
@@ -1723,6 +1746,7 @@ function ensureNoPendingMasksBeforeExport() {
 }
 
 topDownloadJsonBtn.addEventListener("click", () => {
+  setSettingsMenuOpen(false);
   if (!currentBundle) return;
   if (!ensureNoPendingMasksBeforeExport()) return;
   triggerDownload(
