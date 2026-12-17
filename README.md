@@ -2,6 +2,10 @@
 
 Dieses Projekt kombiniert eine **serverlose Chrome Extension (Manifest V3)** zur lokalen Fehler- und Test-Aufzeichnung mit einem **optionalen Web-Studio (React + Express)** zum Herunterladen des Extension-Pakets und Auswerten exportierter `session.json`-Sessions.
 
+<p align="center">
+  <img src="docs/screenshots/recordandplay-welcome.png" alt="RecordAndPlay Einführungsseite mit Funktionsübersicht in Chrome" width="100%" />
+</p>
+
 ---
 
 ## Zwei Betriebsarten
@@ -29,6 +33,20 @@ Dieses Projekt kombiniert eine **serverlose Chrome Extension (Manifest V3)** zur
 - **Sanitisierter DOM-Snapshot (`.html`):** Speichert beim JS-Fehler oder Live-Sprung in den Review-Tab ein bereinigtes Abbild des aktuellen DOMs (Passwörter als `***MASKED***`), exportierbar als `.html`.
 - **Live-Browser-Replay:** Spielt aufgezeichnete Flows Schritt für Schritt im echten Chrome-Tab ab – mit wählbarem Tempo, Auto-Wait, Konto-Override und automatischer Passwort-Pause.
 - **Review-Tab-Exporte (`review.html`):** **Download Schritte als html** (Standalone-Viewer mit Replay & Lightbox), Playwright `.spec.ts`, DOM-Snapshot `.html`, Bug-Bericht (`.md` in die Zwischenablage) sowie `session.json` öffnen/speichern und **Funktionen & Einführung** im Zahnrad-Menü.
+
+---
+
+## Einblick in die Extension
+
+<p align="center">
+  <img src="docs/screenshots/recordandplay-popup.png" alt="RecordAndPlay Popup mit Aufnahme-Start, URL-Auto-Schutz und Auto-Vorfällen" width="330" />
+</p>
+<p align="center"><sub><strong>Popup als Steuerzentrale:</strong> Aufnahme starten, URL-Auto-Schutz verwalten und Auto-Vorfälle direkt im Review-Tab öffnen.</sub></p>
+
+<p align="center">
+  <img src="docs/screenshots/recordandplay-review.png" alt="RecordAndPlay Review-Tab mit Timeline, Screenshot-Inspektor und generiertem Playwright-Testcode" width="900" />
+</p>
+<p align="center"><sub><strong>Review-Tab:</strong> Timeline, Screenshot-Inspektor mit Maskierungs- und Markierungswerkzeugen sowie generierter Playwright-Testcode.</sub></p>
 
 ---
 
