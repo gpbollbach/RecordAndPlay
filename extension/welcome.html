@@ -229,6 +229,48 @@
         font-size: 13px;
         color: #475569;
       }
+      .audience-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+      @media (max-width: 780px) {
+        .audience-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .audience-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px 24px;
+      }
+      .audience-kicker {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+      .audience-kicker.dev {
+        color: var(--accent);
+      }
+      .audience-card h3 {
+        margin: 0 0 12px;
+        font-size: 16px;
+        font-weight: 700;
+      }
+      .audience-list {
+        margin: 0;
+        padding-left: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        font-size: 13px;
+        color: #334155;
+      }
+      .audience-list strong {
+        color: var(--text);
+      }
       .privacy-footer {
         background: var(--surface);
         border: 1px solid var(--border);
@@ -267,7 +309,7 @@
           <div class="hero-kicker">Einführung &amp; Funktionsübersicht</div>
           <h1>Web-Flows aufzeichnen, Fehler abfangen und Tests direkt im Review-Tab exportieren</h1>
           <p>
-            RecordAndPlay läuft vollständig lokal in deinem Chrome-Browser – ohne Cloud-Upload und ohne fremde Server. Starte gezielt eine Aufnahme oder schütze deine Entwicklungs-URLs automatisch im Hintergrund.
+            RecordAndPlay läuft vollständig lokal in deinem Chrome-Browser – ohne Cloud-Upload und ohne fremde Server. Starte gezielt eine Aufnahme oder monitore deine URLs automatisch im Hintergrund.
           </p>
         </div>
         <div class="hero-actions">
@@ -277,6 +319,53 @@
           <a href="#features" class="btn-link btn-secondary">
             Alle Funktionen ansehen
           </a>
+        </div>
+      </section>
+
+      <section aria-label="Hauptfunktionen nach Zielgruppe">
+        <div class="section-head">
+          <h2>Hauptfunktionen auf einen Blick</h2>
+          <span>Links verständlich erklärt · Rechts mit technischen Details</span>
+        </div>
+
+        <div class="audience-grid">
+          <div class="audience-card">
+            <div class="audience-kicker">Für Endanwender · ohne Fachsprache</div>
+            <h3>Einfach zeigen statt lang erklären</h3>
+            <ul class="audience-list">
+              <li>
+                <strong>Klicks &amp; Abläufe aufnehmen:</strong> Ein Klick startet die Aufnahme, am Ende öffnet sich sofort die fertige Übersicht mit allen Bildern.
+              </li>
+              <li>
+                <strong>Automatische Fehler-Sicherung:</strong> Auf ausgewählten Seiten merkt sich die Erweiterung im Hintergrund die letzten 3 Schritte – passiert ein Fehler, geht nichts verloren.
+              </li>
+              <li>
+                <strong>Vertrauliche Daten verdecken:</strong> Namen, E-Mail-Adressen oder Zahlen lassen sich per verschiebbarem Kasten direkt auf dem Screenshot schwärzen oder weichzeichnen.
+              </li>
+              <li>
+                <strong>Verständlich weitergeben:</strong> Notizen und farbige Markierungen ergänzen und alles als übersichtliche HTML-Seite („Download Schritte als html“) versenden.
+              </li>
+            </ul>
+          </div>
+
+          <div class="audience-card">
+            <div class="audience-kicker dev">Für Entwickler · mit Fachsprache</div>
+            <h3>Repro-Daten &amp; Automatisierung</h3>
+            <ul class="audience-list">
+              <li>
+                <strong>Playwright-Code-Generierung:</strong> Erzeugt deterministische <code class="mono">.spec.ts</code>-Tests mit stabilen Locators (<code class="mono">data-testid</code>, ARIA, Role) und optionalem <code class="mono">TEST_USERNAME</code>-Override.
+              </li>
+              <li>
+                <strong>URL-Monitoring &amp; 3-Step-Ringpuffer:</strong> Wildcard-Rules aktivieren Pre/Post-Screenshot-Pufferung sowie Capture von <code class="mono">error</code>, <code class="mono">unhandledrejection</code> &amp; <code class="mono">console.error</code> inkl. Stacktrace.
+              </li>
+              <li>
+                <strong>Sanitisierter DOM-Snapshot:</strong> Friert beim Fehler oder Live-Review-Sprung das aktuelle Document als bereinigten <code class="mono">.html</code>-Snapshot ein (Passwörter als <code class="mono">***MASKED***</code>).
+              </li>
+              <li>
+                <strong>Browser-Live-Replay &amp; Portabilität:</strong> Führt aufgezeichnete Schritte mit Auto-Wait, Replay-Timing, Credential-Pause und vollständigem <code class="mono">session.json</code>-Export aus.
+              </li>
+            </ul>
+          </div>
         </div>
       </section>
 
@@ -363,7 +452,7 @@
         <div class="steps-row">
           <div class="step-col">
             <span class="feature-num mono">Schritt 1</span>
-            <h4>Dev-URLs schützen</h4>
+            <h4>URLs monitoren</h4>
             <p>
               Öffne deine Web-App und klicke im Popup auf <strong>+ Domain überwachen</strong>, damit die letzten 3 Schritte bei jedem Bug automatisch gesichert werden.
             </p>

@@ -58,7 +58,7 @@ export const ExtensionSetupView: React.FC = () => {
             RecordAndPlay einrichten &amp; alle Funktionen verstehen
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Die Erweiterung arbeitet vollständig <strong>lokal in Chrome ohne Server</strong>: Starte gezielt eine Aufnahme oder schütze deine Entwicklungs-URLs automatisch mit 3-Schritte-Ringpuffer und JS-Fehler-Erkennung. Alle Auswertungen, Maskierungen, Live-Replays und Exporte erfolgen zentral im Review-Tab.
+            Die Erweiterung arbeitet vollständig <strong>lokal in Chrome ohne Server</strong>: Starte gezielt eine Aufnahme oder monitore deine URLs automatisch mit 3-Schritte-Ringpuffer und JS-Fehler-Erkennung. Alle Auswertungen, Maskierungen, Live-Replays und Exporte erfolgen zentral im Review-Tab.
           </p>
         </div>
 
@@ -70,6 +70,67 @@ export const ExtensionSetupView: React.FC = () => {
           <Download className="w-4 h-4" aria-hidden="true" />
           <span>Extension als ZIP laden</span>
         </a>
+      </section>
+
+      <section className="space-y-3" aria-label="Hauptfunktionen nach Zielgruppe">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-base font-bold text-slate-900">Hauptfunktionen auf einen Blick</h2>
+          <span className="text-xs text-slate-500">
+            Links verständlich erklärt · Rechts mit technischen Details
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+            <div>
+              <div className="text-[11px] font-bold text-slate-500">
+                Für Endanwender · ohne Fachsprache
+              </div>
+              <h3 className="text-sm font-bold text-slate-900 mt-0.5">
+                Einfach zeigen statt lang erklären
+              </h3>
+            </div>
+            <ul className="list-disc pl-4 space-y-2 text-xs text-slate-600 leading-relaxed">
+              <li>
+                <strong className="text-slate-900">Klicks &amp; Abläufe aufnehmen:</strong> Ein Klick startet die Aufnahme, am Ende öffnet sich sofort die fertige Übersicht mit allen Bildern.
+              </li>
+              <li>
+                <strong className="text-slate-900">Automatische Fehler-Sicherung:</strong> Auf ausgewählten Seiten merkt sich die Erweiterung im Hintergrund die letzten 3 Schritte – passiert ein Fehler, geht nichts verloren.
+              </li>
+              <li>
+                <strong className="text-slate-900">Vertrauliche Daten verdecken:</strong> Namen, E-Mail-Adressen oder Beträge lassen sich per verschiebbarem Kasten direkt auf dem Screenshot schwärzen oder weichzeichnen.
+              </li>
+              <li>
+                <strong className="text-slate-900">Verständlich weitergeben:</strong> Notizen und farbige Markierungen ergänzen und alles als übersichtliche HTML-Seite („Download Schritte als html“) versenden.
+              </li>
+            </ul>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+            <div>
+              <div className="text-[11px] font-bold text-indigo-600">
+                Für Entwickler · mit Fachsprache
+              </div>
+              <h3 className="text-sm font-bold text-slate-900 mt-0.5">
+                Repro-Daten &amp; Automatisierung
+              </h3>
+            </div>
+            <ul className="list-disc pl-4 space-y-2 text-xs text-slate-600 leading-relaxed">
+              <li>
+                <strong className="text-slate-900">Playwright-Code-Generierung:</strong> Erzeugt deterministische <code className="font-mono">.spec.ts</code>-Tests mit stabilen Locators (<code className="font-mono">data-testid</code>, ARIA, Role) und optionalem <code className="font-mono">TEST_USERNAME</code>-Override.
+              </li>
+              <li>
+                <strong className="text-slate-900">URL-Monitoring &amp; 3-Step-Ringpuffer:</strong> Wildcard-Rules aktivieren Pre/Post-Screenshot-Pufferung sowie Capture von <code className="font-mono">error</code>, <code className="font-mono">unhandledrejection</code> &amp; <code className="font-mono">console.error</code> inkl. Stacktrace.
+              </li>
+              <li>
+                <strong className="text-slate-900">Sanitisierter DOM-Snapshot:</strong> Friert beim Fehler oder Live-Review-Sprung das aktuelle Document als bereinigten <code className="font-mono">.html</code>-Snapshot ein (Passwörter als <code className="font-mono">***MASKED***</code>).
+              </li>
+              <li>
+                <strong className="text-slate-900">Browser-Live-Replay &amp; Portabilität:</strong> Führt aufgezeichnete Schritte mit Auto-Wait, Replay-Timing, Credential-Pause und vollständigem <code className="font-mono">session.json</code>-Export aus.
+              </li>
+            </ul>
+          </div>
+        </div>
       </section>
 
       <section className="space-y-3">
