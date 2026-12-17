@@ -323,8 +323,18 @@
       .event-row:hover {
         background: #f8fafc;
       }
+      .event-row.is-error {
+        box-shadow: inset 3px 0 0 #dc2626;
+        background: #fffafa;
+      }
+      .event-row.is-error:hover {
+        background: #fef2f2;
+      }
       .event-row.selected {
         background: #eef2ff;
+      }
+      .event-row.is-error.selected {
+        background: #fee2e2;
       }
       .event-row.playing {
         background: #fffbeb;
@@ -723,6 +733,11 @@
         padding: 10px 12px;
         font-size: 12px;
       }
+      .meta-box.is-error-box {
+        grid-column: 1 / -1;
+        background: #fef2f2;
+        border-color: #fecaca;
+      }
       .meta-box div {
         margin-top: 4px;
         word-break: break-all;
@@ -896,6 +911,7 @@
                 <button type="button" data-filter="click">Klicks</button>
                 <button type="button" data-filter="input">Eingaben</button>
                 <button type="button" data-filter="assertion">Assertions</button>
+                <button type="button" data-filter="error">Fehler</button>
               </div>
             </div>
 

@@ -117,12 +117,37 @@ function resolveEventShot(evt) {
     saved && ((saved === "post" && hasPost) || (saved === "pre" && hasPre))
       ? saved
       : defaultMode;
+function getJsErrorKindLabel(kind) {
+  if (kind === "unhandled-rejection") return "Promise Rejection";
+  if (kind === "console-error") return "console.error";
+  return "Laufzeitfehler";
+}
+
+function formatJsErrorLocation(err = {}) {
+  const src = err.source ? String(err.source).trim() : "";
+  const hasLine = typeof err.lineno === "number";
+  const hasCol = typeof err.colno === "number";
+  if (src && hasLine) {
+    return hasCol ? `${src}:${err.lineno}:${err.colno}` : `${src}:${err.lineno}`;
+  }
+  if (src) return src;
+  if (hasLine) {
+    return hasCol ? `Zeile ${err.lineno}:${err.colno}` : `Zeile ${err.lineno}`;
+  }
+  return "";
+}
+
   return {
     hasPre,
     hasPost,
     activeMode,
     activeSrc: activeMode === "post" ? evt.postScreenshotDataUrl : evt.screenshotDataUrl,
-    preLabel: evt?.eventType === "submit" ? "Vor Submit" : "Vor Klick",
+    preLabel:
+      evt?.eventType === "js-error"
+        ? "Momentaufnahme bei Fehler"
+        : evt?.eventType === "submit"
+        ? "Vor Submit"
+        : "Vor Klick",
     postLabel: evt?.eventType === "submit" ? "Nach Submit (Ergebnis)" : "Nach Klick (Ergebnis)",
   };
 }
@@ -639,20 +664,38 @@ function renderInspector() {
   }
 
   const meta = evt.elementMeta || {};
-  selectorMetaGrid.innerHTML = `
-    <div class="meta-box">
-      <strong>Selektor-Metadaten</strong>
-      <div><span style="color:#64748b;">data-testid:</span> <span class="mono">${escapeHtml(meta.dataTestId || "—")}</span></div>
-      <div><span style="color:#64748b;">aria-label:</span> <span class="mono">${escapeHtml(meta.ariaLabel || "—")}</span></div>
-      <div><span style="color:#64748b;">id / name:</span> <span class="mono">${escapeHtml(meta.id || "—")} / ${escapeHtml(meta.name || "—")}</span></div>
-      <div><span style="color:#64748b;">CSS:</span> <span class="mono">${escapeHtml(meta.cssSelector || "—")}</span></div>
-    </div>
-    <div class="meta-box">
-      <strong>Kontext &amp; HTML-Auszug</strong>
-      <div><span style="color:#64748b;">URL:</span> <span class="mono">${escapeHtml(evt.url || "—")}</span></div>
-      <div class="mono" style="margin-top:6px; padding:6px 8px; background:#fff; border:1px solid #e2e8f0; border-radius:6px; font-size:11px; max-height:92px; overflow:auto;">${escapeHtml(meta.outerHTML || "")}</div>
-    </div>
-  `;
+  if (evt.eventType === "js-error") {
+    const err = evt.errorMeta || {};
+    const errLoc = formatJsErrorLocation(err) || "—";
+    selectorMetaGrid.innerHTML = `
+      <div class="meta-box is-error-box">
+        <strong style="color:#991b1b;">JavaScript-Fehlerdetails (${escapeHtml(getJsErrorKindLabel(err.kind))})</strong>
+        <div><span style="color:#991b1b;">Meldung:</span> <span class="mono" style="color:#7f1d1d;font-weight:600;">${escapeHtml(err.message || meta.innerText || "—")}</span></div>
+        <div><span style="color:#991b1b;">Quelle:</span> <span class="mono">${escapeHtml(errLoc)}</span></div>
+        <div><span style="color:#991b1b;">URL:</span> <span class="mono">${escapeHtml(evt.url || "—")}</span></div>
+        ${
+          err.stack
+            ? `<div class="mono" style="margin-top:8px; padding:8px 10px; background:#ffffff; border:1px solid #fecaca; border-radius:6px; font-size:11px; max-height:140px; overflow:auto; white-space:pre-wrap; color:#7f1d1d;">${escapeHtml(err.stack)}</div>`
+            : ""
+        }
+      </div>
+    `;
+  } else {
+    selectorMetaGrid.innerHTML = `
+      <div class="meta-box">
+        <strong>Selektor-Metadaten</strong>
+        <div><span style="color:#64748b;">data-testid:</span> <span class="mono">${escapeHtml(meta.dataTestId || "—")}</span></div>
+        <div><span style="color:#64748b;">aria-label:</span> <span class="mono">${escapeHtml(meta.ariaLabel || "—")}</span></div>
+        <div><span style="color:#64748b;">id / name:</span> <span class="mono">${escapeHtml(meta.id || "—")} / ${escapeHtml(meta.name || "—")}</span></div>
+        <div><span style="color:#64748b;">CSS:</span> <span class="mono">${escapeHtml(meta.cssSelector || "—")}</span></div>
+      </div>
+      <div class="meta-box">
+        <strong>Kontext &amp; HTML-Auszug</strong>
+        <div><span style="color:#64748b;">URL:</span> <span class="mono">${escapeHtml(evt.url || "—")}</span></div>
+        <div class="mono" style="margin-top:6px; padding:6px 8px; background:#fff; border:1px solid #e2e8f0; border-radius:6px; font-size:11px; max-height:92px; overflow:auto;">${escapeHtml(meta.outerHTML || "")}</div>
+      </div>
+    `;
+  }
 
   stepEditor.hidden = false;
   stepTimeLabel.textContent = formatMs(evt.timestampMs);
@@ -724,12 +767,21 @@ function formatStepReplaySummary(stepRes) {
 function renderTimeline() {
   if (!currentBundle) return;
 
+  const errFilterBtn = eventFilterGroup.querySelector('[data-filter="error"]');
+  if (errFilterBtn) {
+    const errCount = currentBundle.events.filter((e) => e.eventType === "js-error").length;
+    errFilterBtn.textContent = errCount > 0 ? `Fehler (${errCount})` : "Fehler";
+  }
+
   const filtered = currentBundle.events.filter((evt) => {
     if (currentFilter === "click") return evt.eventType === "click";
     if (currentFilter === "input")
       return evt.eventType === "change" || evt.eventType === "input" || evt.eventType === "submit";
     if (currentFilter === "assertion") {
       return Boolean(evt.expectedAssertion?.trim());
+    }
+    if (currentFilter === "error") {
+      return evt.eventType === "js-error";
     }
     return true;
   });
@@ -743,15 +795,19 @@ function renderTimeline() {
 
   timelineList.innerHTML = filtered
     .map((evt, idx) => {
+      const isJsErr = evt.eventType === "js-error";
+      const err = evt.errorMeta || {};
       const meta = evt.elementMeta || {};
       const hasAssertion = Boolean(evt.expectedAssertion?.trim());
-      const label =
-        meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
+      const label = isJsErr
+        ? err.message || meta.innerText || "JavaScript-Fehler"
+        : meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
       const notePreview = evt.spokenNote || "";
       const stepSummary = formatStepReplaySummary(stepResults[evt.eventId]);
 
       const cls = [
         "event-row",
+        isJsErr ? "is-error" : "",
         evt.eventId === selectedEventId ? "selected" : "",
         evt.eventId === activePlaybackEventId && evt.eventId !== selectedEventId ? "playing" : "",
       ]
@@ -773,13 +829,23 @@ function renderTimeline() {
       if (hasAssertion) flags.push("Assertion");
       if (evt.pauseBeforeInput) flags.push("Pause");
 
+      const headerMeta = isJsErr
+        ? `#${idx + 1} · ${escapeHtml(formatMs(evt.timestampMs))} · JS-FEHLER · ${escapeHtml(getJsErrorKindLabel(err.kind))}`
+        : `#${idx + 1} · ${escapeHtml(formatMs(evt.timestampMs))} · ${escapeHtml(String(evt.eventType).toUpperCase())} · &lt;${escapeHtml(meta.tagName || "el")}&gt;`;
+      const errLoc = isJsErr ? formatJsErrorLocation(err) : "";
+
       return `
         <button type="button" class="${cls}" data-event-id="${escapeHtml(evt.eventId)}">
           <div class="event-meta-line mono">
-            <span>#${idx + 1} · ${escapeHtml(formatMs(evt.timestampMs))} · ${escapeHtml(String(evt.eventType).toUpperCase())} · &lt;${escapeHtml(meta.tagName || "el")}&gt;</span>
+            <span${isJsErr ? ' style="color:#b91c1c;font-weight:700;"' : ""}>${headerMeta}</span>
             <span>${escapeHtml(flags.join(" · "))}</span>
           </div>
-          <div class="event-label">${escapeHtml(label)}</div>
+          <div class="event-label"${isJsErr ? ' style="color:#991b1b;"' : ""}>${escapeHtml(label)}</div>
+          ${
+            errLoc
+              ? `<div class="event-value mono" style="color:#b91c1c;">Quelle: ${escapeHtml(errLoc)}</div>`
+              : ""
+          }
           ${
             evt.value && evt.value !== "***MASKED***"
               ? `<div class="event-value mono">Wert: ${escapeHtml(evt.value)}</div>`

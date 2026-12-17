@@ -25,13 +25,23 @@ export interface ScreenshotAnnotation {
   label?: string;
 }
 
+export interface JsErrorMeta {
+  kind: "runtime-error" | "unhandled-rejection" | "console-error";
+  message: string;
+  source?: string | null;
+  lineno?: number | null;
+  colno?: number | null;
+  stack?: string | null;
+}
+
 export interface RecordedEvent {
   eventId: string;
   timestampMs: number;
-  eventType: "click" | "change" | "input" | "submit";
+  eventType: "click" | "change" | "input" | "submit" | "js-error";
   url: string;
   value: string | null;
   elementMeta: ElementMeta;
+  errorMeta?: JsErrorMeta;
   screenshotDataUrl?: string | null;
   postScreenshotDataUrl?: string | null;
   annotations?: ScreenshotAnnotation[];

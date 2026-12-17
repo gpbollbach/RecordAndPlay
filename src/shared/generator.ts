@@ -324,6 +324,27 @@ export function formatMs(ms: number): string {
   return `${mins}:${secs}.${remMs}`;
 }
 
+function getJsErrorKindLabel(kind?: string): string {
+  if (kind === "unhandled-rejection") return "Promise Rejection";
+  if (kind === "console-error") return "console.error";
+  return "Laufzeitfehler";
+}
+
+function formatJsErrorLocation(err?: RecordedEvent["errorMeta"]): string {
+  if (!err) return "";
+  const src = err.source ? String(err.source).trim() : "";
+  const hasLine = typeof err.lineno === "number";
+  const hasCol = typeof err.colno === "number";
+  if (src && hasLine) {
+    return hasCol ? `${src}:${err.lineno}:${err.colno}` : `${src}:${err.lineno}`;
+  }
+  if (src) return src;
+  if (hasLine) {
+    return hasCol ? `Zeile ${err.lineno}:${err.colno}` : `Zeile ${err.lineno}`;
+  }
+  return "";
+}
+
 export function generateTestCode(
   session: SessionBundle,
   framework: TestFramework,
@@ -346,6 +367,27 @@ export function generateTestCode(
     for (const evt of session.events) {
       const meta = evt.elementMeta;
       const annotations = noteMap.get(evt.eventId);
+
+      if (evt.eventType === "js-error") {
+        const err = evt.errorMeta;
+        const msg = String(err?.message || meta.innerText || "Unbekannter JS-Fehler")
+          .replace(/\s+/g, " ")
+          .trim();
+        const loc = formatJsErrorLocation(err);
+        lines.push(``);
+        lines.push(`  // [${formatMs(evt.timestampMs)}] JS-FEHLER (${getJsErrorKindLabel(err?.kind)}): ${msg}`);
+        if (loc) {
+          lines.push(`  // Quelle: ${loc}`);
+        }
+        for (const note of annotations?.notes || []) {
+          lines.push(`  // Notiz: ${note}`);
+        }
+        for (const assertion of annotations?.assertions || []) {
+          lines.push(`  await expect(page.getByText('${escapeSingleQuote(assertion)}')).toBeVisible();`);
+        }
+        continue;
+      }
+
       lines.push(``);
       lines.push(`  // [${formatMs(evt.timestampMs)}] ${evt.eventType.toUpperCase()} (${meta.tagName})`);
       for (const note of annotations?.notes || []) {
@@ -426,6 +468,27 @@ export function generateTestCode(
     for (const evt of session.events) {
       const meta = evt.elementMeta;
       const annotations = noteMap.get(evt.eventId);
+
+      if (evt.eventType === "js-error") {
+        const err = evt.errorMeta;
+        const msg = String(err?.message || meta.innerText || "Unbekannter JS-Fehler")
+          .replace(/\s+/g, " ")
+          .trim();
+        const loc = formatJsErrorLocation(err);
+        lines.push(``);
+        lines.push(`    # [${formatMs(evt.timestampMs)}] JS-FEHLER (${getJsErrorKindLabel(err?.kind)}): ${msg}`);
+        if (loc) {
+          lines.push(`    # Quelle: ${loc}`);
+        }
+        for (const note of annotations?.notes || []) {
+          lines.push(`    # Notiz: ${note}`);
+        }
+        for (const assertion of annotations?.assertions || []) {
+          lines.push(`    expect(page.get_by_text("${escapeDoubleQuote(assertion)}")).to_be_visible()`);
+        }
+        continue;
+      }
+
       lines.push(``);
       lines.push(`    # [${formatMs(evt.timestampMs)}] ${evt.eventType.toUpperCase()} (${meta.tagName})`);
       for (const note of annotations?.notes || []) {
@@ -507,6 +570,29 @@ export function generateTestCode(
   for (const evt of session.events) {
     const meta = evt.elementMeta;
     const annotations = noteMap.get(evt.eventId);
+
+    if (evt.eventType === "js-error") {
+      const err = evt.errorMeta;
+      const msg = String(err?.message || meta.innerText || "Unbekannter JS-Fehler")
+        .replace(/\s+/g, " ")
+        .trim();
+      const loc = formatJsErrorLocation(err);
+      lines.push(``);
+      lines.push(`        # [${formatMs(evt.timestampMs)}] JS-FEHLER (${getJsErrorKindLabel(err?.kind)}): ${msg}`);
+      if (loc) {
+        lines.push(`        # Quelle: ${loc}`);
+      }
+      for (const note of annotations?.notes || []) {
+        lines.push(`        # Notiz: ${note}`);
+      }
+      for (const assertion of annotations?.assertions || []) {
+        lines.push(
+          `        assert wait.until(EC.visibility_of_element_located((By.XPATH, "//*[contains(normalize-space(.), '${escapeSingleQuote(assertion)}')]")))`
+        );
+      }
+      continue;
+    }
+
     lines.push(``);
     lines.push(`        # [${formatMs(evt.timestampMs)}] ${evt.eventType.toUpperCase()} (${meta.tagName})`);
     for (const note of annotations?.notes || []) {

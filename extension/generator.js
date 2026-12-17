@@ -68,6 +68,26 @@ function isUsernameFieldMeta(meta = {}) {
   return /(user|username|benutzer|login|e-?mail|account)/i.test(hay);
 }
 
+function getJsErrorKindLabel(kind) {
+  if (kind === "unhandled-rejection") return "Promise Rejection";
+  if (kind === "console-error") return "console.error";
+  return "Laufzeitfehler";
+}
+
+function formatJsErrorLocation(errMeta = {}) {
+  const src = errMeta.source ? String(errMeta.source).trim() : "";
+  const hasLine = typeof errMeta.lineno === "number";
+  const hasCol = typeof errMeta.colno === "number";
+  if (src && hasLine) {
+    return hasCol ? `${src}:${errMeta.lineno}:${errMeta.colno}` : `${src}:${errMeta.lineno}`;
+  }
+  if (src) return src;
+  if (hasLine) {
+    return hasCol ? `Zeile ${errMeta.lineno}:${errMeta.colno}` : `Zeile ${errMeta.lineno}`;
+  }
+  return "";
+}
+
 export function generateTestCode(session, customTestName = "", options = {}) {
   const slug = sanitizeIdentifier(customTestName || session.sessionId || "walkthrough");
   const events = session.events || [];
@@ -84,6 +104,29 @@ export function generateTestCode(session, customTestName = "", options = {}) {
   let lastUrl = startUrl;
 
   for (const evt of events) {
+    if (evt.eventType === "js-error") {
+      const err = evt.errorMeta || {};
+      const kindLabel = getJsErrorKindLabel(err.kind);
+      const loc = formatJsErrorLocation(err);
+      const singleLineMsg = String(err.message || evt.elementMeta?.innerText || "Unbekannter JS-Fehler")
+        .replace(/\s+/g, " ")
+        .trim();
+      lines.push(``);
+      lines.push(`  // [${formatMs(evt.timestampMs)}] JS-FEHLER (${kindLabel}): ${singleLineMsg}`);
+      if (loc) {
+        lines.push(`  // Quelle: ${loc}`);
+      }
+      if (evt.spokenNote?.trim()) {
+        lines.push(`  // Notiz: ${evt.spokenNote.trim()}`);
+      }
+      if (evt.expectedAssertion?.trim()) {
+        lines.push(
+          `  await expect(page.getByText('${escapeSingleQuote(evt.expectedAssertion.trim())}')).toBeVisible();`
+        );
+      }
+      continue;
+    }
+
     const meta = evt.elementMeta || {};
     lines.push(``);
     lines.push(
@@ -161,21 +204,37 @@ export function generateBugReportMarkdown(session, replayState = null) {
   ];
 
   events.forEach((evt, idx) => {
-    const meta = evt.elementMeta || {};
-    const label =
-      meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
-    const stepRes = results[evt.eventId];
+    if (evt.eventType === "js-error") {
+      const err = evt.errorMeta || {};
+      const kindLabel = getJsErrorKindLabel(err.kind);
+      const loc = formatJsErrorLocation(err);
+      lines.push(
+        `${idx + 1}. **[${formatMs(evt.timestampMs)}] JS-FEHLER (${kindLabel})**: \`${err.message || evt.elementMeta?.innerText || "Unbekannter Fehler"}\``
+      );
+      if (loc) {
+        lines.push(`   - Quelle: \`${loc}\``);
+      }
+      if (evt.url) {
+        lines.push(`   - URL: ${evt.url}`);
+      }
+    } else {
+      const meta = evt.elementMeta || {};
+      const label =
+        meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
 
-    let valueStr = "";
-    if (evt.value === "***MASKED***") {
-      valueStr = " (Passwort maskiert)";
-    } else if (evt.value != null && evt.value !== "") {
-      valueStr = ` -> Wert: \`${evt.value}\``;
+      let valueStr = "";
+      if (evt.value === "***MASKED***") {
+        valueStr = " (Passwort maskiert)";
+      } else if (evt.value != null && evt.value !== "") {
+        valueStr = ` -> Wert: \`${evt.value}\``;
+      }
+
+      lines.push(
+        `${idx + 1}. **[${formatMs(evt.timestampMs)}] ${String(evt.eventType || "").toUpperCase()}** auf \`${label}\` (\`${meta.cssSelector || meta.tagName}\`)${valueStr}`
+      );
     }
 
-    lines.push(
-      `${idx + 1}. **[${formatMs(evt.timestampMs)}] ${String(evt.eventType || "").toUpperCase()}** auf \`${label}\` (\`${meta.cssSelector || meta.tagName}\`)${valueStr}`
-    );
+    const stepRes = results[evt.eventId];
     if (evt.spokenNote?.trim()) {
       lines.push(`   - Notiz: ${evt.spokenNote.trim()}`);
     }
@@ -210,6 +269,26 @@ export function generateBugReportMarkdown(session, replayState = null) {
       lines.push(`   - Replay-Ergebnis: ${statusText}`);
     }
   });
+
+  const jsErrors = events.filter((e) => e.eventType === "js-error");
+  if (jsErrors.length > 0) {
+    lines.push(``);
+    lines.push(`## Aufgezeichnete JavaScript-Fehler (${jsErrors.length})`);
+    lines.push(``);
+    jsErrors.forEach((evt) => {
+      const err = evt.errorMeta || {};
+      const kindLabel = getJsErrorKindLabel(err.kind);
+      const loc = formatJsErrorLocation(err);
+      lines.push(
+        `- **[${formatMs(evt.timestampMs)}] ${kindLabel}**: \`${err.message || evt.elementMeta?.innerText || "Unbekannter Fehler"}\`${loc ? ` (\`${loc}\`)` : ""}`
+      );
+      if (err.stack) {
+        lines.push("  ```text");
+        lines.push(`  ${String(err.stack).replace(/\n/g, "\n  ")}`);
+        lines.push("  ```");
+      }
+    });
+  }
 
   return lines.join("\n");
 }
@@ -566,7 +645,10 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         white-space: normal;
       }
       .event-row:hover { background: #f8fafc; }
+      .event-row.is-error { box-shadow: inset 3px 0 0 #dc2626; background: #fffafa; }
+      .event-row.is-error:hover { background: #fef2f2; }
       .event-row.selected { background: #eef2ff; }
+      .event-row.is-error.selected { background: #fee2e2; }
       .event-row.playing { background: #fffbeb; }
       .event-meta-line {
         display: flex;
@@ -684,6 +766,11 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         border-radius: 8px;
         padding: 10px 12px;
         font-size: 12px;
+      }
+      .meta-box.is-error-box {
+        grid-column: 1 / -1;
+        background: #fef2f2;
+        border-color: #fecaca;
       }
       .meta-box div { margin-top: 4px; word-break: break-all; }
       .code-view {
@@ -836,6 +923,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
               <button type="button" data-filter="click">Klicks</button>
               <button type="button" data-filter="input">Eingaben</button>
               <button type="button" data-filter="assertion">Assertions</button>
+              <button type="button" data-filter="error">Fehler</button>
             </div>
           </div>
           <div id="timelineList" class="timeline-list"></div>
@@ -1059,6 +1147,27 @@ export function generateStandaloneReviewHtml(session, options = {}) {
             .join("");
         }
 
+        function getJsErrKindLabel(kind) {
+          if (kind === "unhandled-rejection") return "Promise Rejection";
+          if (kind === "console-error") return "console.error";
+          return "Laufzeitfehler";
+        }
+
+        function formatJsErrLoc(err) {
+          if (!err) return "";
+          var src = err.source ? String(err.source).trim() : "";
+          var hasLine = typeof err.lineno === "number";
+          var hasCol = typeof err.colno === "number";
+          if (src && hasLine) {
+            return hasCol ? src + ":" + err.lineno + ":" + err.colno : src + ":" + err.lineno;
+          }
+          if (src) return src;
+          if (hasLine) {
+            return hasCol ? "Zeile " + err.lineno + ":" + err.colno : "Zeile " + err.lineno;
+          }
+          return "";
+        }
+
         function getFilteredEvents() {
           return events.filter(function (evt) {
             if (currentFilter === "click") return evt.eventType === "click";
@@ -1067,6 +1176,9 @@ export function generateStandaloneReviewHtml(session, options = {}) {
             }
             if (currentFilter === "assertion") {
               return Boolean(evt.expectedAssertion && String(evt.expectedAssertion).trim());
+            }
+            if (currentFilter === "error") {
+              return evt.eventType === "js-error";
             }
             return true;
           });
@@ -1084,7 +1196,8 @@ export function generateStandaloneReviewHtml(session, options = {}) {
             return { cls: "running", text: "Läuft...", error: null };
           }
           if (stepRes.status === "passed") {
-            return { cls: "passed", text: "Bestanden · " + stepRes.durationMs + " ms", error: null };
+            var ov = stepRes.overrideUsed ? " · " + stepRes.overrideUsed : "";
+            return { cls: "passed", text: "Bestanden · " + stepRes.durationMs + " ms" + ov, error: null };
           }
           if (stepRes.status === "failed") {
             return { cls: "failed", text: "Fehlgeschlagen · " + stepRes.durationMs + " ms", error: stepRes.error || "Fehler" };
@@ -1096,6 +1209,11 @@ export function generateStandaloneReviewHtml(session, options = {}) {
         }
 
         function renderTimeline() {
+          var errFilterBtn = eventFilterGroup.querySelector('[data-filter="error"]');
+          if (errFilterBtn) {
+            var errCount = events.filter(function (e) { return e.eventType === "js-error"; }).length;
+            errFilterBtn.textContent = errCount > 0 ? "Fehler (" + errCount + ")" : "Fehler";
+          }
           var filtered = getFilteredEvents();
           if (filtered.length === 0) {
             timelineList.innerHTML = '<div style="padding:20px;font-size:13px;color:#64748b;">Keine Events für diesen Filter.</div>';
@@ -1104,8 +1222,12 @@ export function generateStandaloneReviewHtml(session, options = {}) {
           var stepResults = (replayState && replayState.stepResults) || {};
           timelineList.innerHTML = filtered
             .map(function (evt, idx) {
+              var isJsErr = evt.eventType === "js-error";
+              var err = evt.errorMeta || {};
               var meta = evt.elementMeta || {};
-              var label = meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
+              var label = isJsErr
+                ? (err.message || meta.innerText || "JavaScript-Fehler")
+                : (meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName);
               var flags = [];
               if (isSafeDataImage(evt.postScreenshotDataUrl)) {
                 flags.push(evt.eventType === "submit" ? "Post-Submit" : "Vor/Nach");
@@ -1122,16 +1244,25 @@ export function generateStandaloneReviewHtml(session, options = {}) {
               if (evt.pauseBeforeInput) flags.push("Pause");
               var summary = stepResultSummary(stepResults[evt.eventId]);
               var cls = ["event-row"];
+              if (isJsErr) cls.push("is-error");
               if (evt.eventId === selectedEventId) cls.push("selected");
               else if (evt.eventId === activePlaybackEventId) cls.push("playing");
+
+              var headerMeta = isJsErr
+                ? '#' + (idx + 1) + ' · ' + esc(fmtMs(evt.timestampMs)) + ' · JS-FEHLER · ' + esc(getJsErrKindLabel(err.kind))
+                : '#' + (idx + 1) + ' · ' + esc(fmtMs(evt.timestampMs)) + ' · ' + esc(String(evt.eventType || "").toUpperCase()) + ' · &lt;' + esc(meta.tagName || "el") + '&gt;';
+              var errLoc = isJsErr ? formatJsErrLoc(err) : "";
 
               return (
                 '<button type="button" class="' + cls.join(" ") + '" data-event-id="' + esc(evt.eventId) + '">' +
                   '<div class="event-meta-line mono">' +
-                    '<span>#' + (idx + 1) + ' · ' + esc(fmtMs(evt.timestampMs)) + ' · ' + esc(String(evt.eventType || "").toUpperCase()) + ' · &lt;' + esc(meta.tagName || "el") + '&gt;</span>' +
+                    '<span' + (isJsErr ? ' style="color:#b91c1c;font-weight:700;"' : '') + '>' + headerMeta + '</span>' +
                     '<span>' + esc(flags.join(" · ")) + '</span>' +
                   '</div>' +
-                  '<div class="event-label">' + esc(label) + '</div>' +
+                  '<div class="event-label"' + (isJsErr ? ' style="color:#991b1b;"' : '') + '>' + esc(label) + '</div>' +
+                  (errLoc
+                    ? '<div class="event-value mono" style="color:#b91c1c;">Quelle: ' + esc(errLoc) + '</div>'
+                    : "") +
                   (evt.value && evt.value !== "***MASKED***"
                     ? '<div class="event-value mono">Wert: ' + esc(evt.value) + '</div>'
                     : "") +
@@ -1174,9 +1305,21 @@ export function generateStandaloneReviewHtml(session, options = {}) {
             return;
           }
 
+          var isJsErr = evt.eventType === "js-error";
+          var err = evt.errorMeta || {};
           var meta = evt.elementMeta || {};
-          var label = meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
-          stepCaption.textContent = "Schritt " + (idx + 1) + "/" + events.length + " · " + fmtMs(evt.timestampMs) + " · " + String(evt.eventType || "").toUpperCase();
+          var label = isJsErr
+            ? (err.message || meta.innerText || "JavaScript-Fehler")
+            : (meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName);
+          stepCaption.textContent =
+            "Schritt " +
+            (idx + 1) +
+            "/" +
+            events.length +
+            " · " +
+            fmtMs(evt.timestampMs) +
+            " · " +
+            (isJsErr ? "JS-FEHLER" : String(evt.eventType || "").toUpperCase());
 
           function resolveActiveShot(targetEvt) {
             var hasPre = isSafeDataImage(targetEvt.screenshotDataUrl);
@@ -1192,7 +1335,11 @@ export function generateStandaloneReviewHtml(session, options = {}) {
               hasPost: hasPost,
               mode: mode,
               src: mode === "post" ? targetEvt.postScreenshotDataUrl : targetEvt.screenshotDataUrl,
-              preLabel: targetEvt.eventType === "submit" ? "Vor Submit" : "Vor Klick",
+              preLabel: targetEvt.eventType === "js-error"
+                ? "Momentaufnahme bei Fehler"
+                : targetEvt.eventType === "submit"
+                ? "Vor Submit"
+                : "Vor Klick",
               postLabel: targetEvt.eventType === "submit" ? "Nach Submit (Ergebnis)" : "Nach Klick (Ergebnis)",
             };
           }
@@ -1211,7 +1358,7 @@ export function generateStandaloneReviewHtml(session, options = {}) {
                 : "";
 
             var switchHtml = "";
-            if ((shot.hasPre && shot.hasPost) || shot.hasPost || shotAnnotations.length > 0) {
+            if ((shot.hasPre && shot.hasPost) || shot.hasPost || shotAnnotations.length > 0 || isJsErr) {
               var rightParts = "";
               if (shot.hasPre && shot.hasPost) {
                 rightParts +=
@@ -1265,19 +1412,33 @@ export function generateStandaloneReviewHtml(session, options = {}) {
             }
           }
 
-          selectorMetaGrid.innerHTML =
-            '<div class="meta-box">' +
-              '<strong>Selektor-Metadaten</strong>' +
-              '<div><span style="color:#64748b;">data-testid:</span> <span class="mono">' + esc(meta.dataTestId || "—") + '</span></div>' +
-              '<div><span style="color:#64748b;">aria-label:</span> <span class="mono">' + esc(meta.ariaLabel || "—") + '</span></div>' +
-              '<div><span style="color:#64748b;">id / name:</span> <span class="mono">' + esc(meta.id || "—") + ' / ' + esc(meta.name || "—") + '</span></div>' +
-              '<div><span style="color:#64748b;">CSS:</span> <span class="mono">' + esc(meta.cssSelector || "—") + '</span></div>' +
-            '</div>' +
-            '<div class="meta-box">' +
-              '<strong>Kontext &amp; HTML-Auszug</strong>' +
-              '<div><span style="color:#64748b;">URL:</span> <span class="mono">' + esc(evt.url || "—") + '</span></div>' +
-              '<div class="mono" style="margin-top:6px;padding:6px 8px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;font-size:11px;max-height:92px;overflow:auto;">' + esc(meta.outerHTML || "") + '</div>' +
-            '</div>';
+          if (isJsErr) {
+            var errLoc = formatJsErrLoc(err) || "—";
+            selectorMetaGrid.innerHTML =
+              '<div class="meta-box is-error-box">' +
+                '<strong style="color:#991b1b;">JavaScript-Fehlerdetails (' + esc(getJsErrKindLabel(err.kind)) + ')</strong>' +
+                '<div><span style="color:#991b1b;">Meldung:</span> <span class="mono" style="color:#7f1d1d;font-weight:600;">' + esc(err.message || meta.innerText || "—") + '</span></div>' +
+                '<div><span style="color:#991b1b;">Quelle:</span> <span class="mono">' + esc(errLoc) + '</span></div>' +
+                '<div><span style="color:#991b1b;">URL:</span> <span class="mono">' + esc(evt.url || "—") + '</span></div>' +
+                (err.stack
+                  ? '<div class="mono" style="margin-top:8px;padding:8px 10px;background:#ffffff;border:1px solid #fecaca;border-radius:6px;font-size:11px;max-height:140px;overflow:auto;white-space:pre-wrap;color:#7f1d1d;">' + esc(err.stack) + '</div>'
+                  : "") +
+              '</div>';
+          } else {
+            selectorMetaGrid.innerHTML =
+              '<div class="meta-box">' +
+                '<strong>Selektor-Metadaten</strong>' +
+                '<div><span style="color:#64748b;">data-testid:</span> <span class="mono">' + esc(meta.dataTestId || "—") + '</span></div>' +
+                '<div><span style="color:#64748b;">aria-label:</span> <span class="mono">' + esc(meta.ariaLabel || "—") + '</span></div>' +
+                '<div><span style="color:#64748b;">id / name:</span> <span class="mono">' + esc(meta.id || "—") + ' / ' + esc(meta.name || "—") + '</span></div>' +
+                '<div><span style="color:#64748b;">CSS:</span> <span class="mono">' + esc(meta.cssSelector || "—") + '</span></div>' +
+              '</div>' +
+              '<div class="meta-box">' +
+                '<strong>Kontext &amp; HTML-Auszug</strong>' +
+                '<div><span style="color:#64748b;">URL:</span> <span class="mono">' + esc(evt.url || "—") + '</span></div>' +
+                '<div class="mono" style="margin-top:6px;padding:6px 8px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;font-size:11px;max-height:92px;overflow:auto;">' + esc(meta.outerHTML || "") + '</div>' +
+              '</div>';
+          }
         }
 
         function selectStepByIndex(idx) {
@@ -1307,9 +1468,15 @@ export function generateStandaloneReviewHtml(session, options = {}) {
           var modeLabel =
             mode === "post"
               ? (evt.eventType === "submit" ? "Nach Submit (Ergebnis)" : "Nach Klick (Ergebnis)")
-              : (evt.eventType === "submit" ? "Vor Submit" : "Vor Klick");
+              : (evt.eventType === "js-error"
+                  ? "Momentaufnahme bei Fehler"
+                  : evt.eventType === "submit"
+                  ? "Vor Submit"
+                  : "Vor Klick");
           var meta = evt.elementMeta || {};
-          var label = meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName;
+          var label = evt.eventType === "js-error"
+            ? ((evt.errorMeta && evt.errorMeta.message) || meta.innerText || "JS-Fehler")
+            : (meta.dataTestId || meta.ariaLabel || meta.innerText || meta.id || meta.cssSelector || meta.tagName);
           var shotAnnotations = getShotAnnotations(evt, mode);
           lightboxImg.src = src;
           lightboxCaption.textContent = stepCaption.textContent + " (" + modeLabel + ") — " + label;

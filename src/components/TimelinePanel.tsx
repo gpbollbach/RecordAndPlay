@@ -1,6 +1,6 @@
 import type React from "react";
 import { useMemo, useState } from "react";
-import { CheckCircle2, Camera, Lock } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Camera, Lock } from "lucide-react";
 import type { RecordedEvent, TranscriptSegment } from "../shared/types.ts";
 import { formatMs } from "../shared/generator.ts";
 
@@ -16,7 +16,7 @@ interface TimelinePanelProps {
   ) => void;
 }
 
-type EventFilter = "all" | "click" | "input" | "assertion";
+type EventFilter = "all" | "click" | "input" | "assertion" | "error";
 
 export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   events,
@@ -39,6 +39,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     return map;
   }, [transcriptSegments]);
 
+  const jsErrorCount = useMemo(
+    () => events.filter((e) => e.eventType === "js-error").length,
+    [events]
+  );
+
   const filteredEvents = useMemo(() => {
     return events.filter((evt) => {
       if (filter === "click") return evt.eventType === "click";
@@ -49,6 +54,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         return Boolean(
           evt.expectedAssertion?.trim() || matched.some((s) => Boolean(s.detectedAssertion))
         );
+      }
+      if (filter === "error") {
+        return evt.eventType === "js-error";
       }
       return true;
     });
@@ -73,6 +81,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               { id: "click", label: "Klicks" },
               { id: "input", label: "Eingaben" },
               { id: "assertion", label: "Assertions" },
+              { id: "error", label: jsErrorCount > 0 ? `Fehler (${jsErrorCount})` : "Fehler" },
             ] as { id: EventFilter; label: string }[]
           ).map((tab) => (
             <button
@@ -100,16 +109,32 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           filteredEvents.map((evt, index) => {
             const isSelected = evt.eventId === selectedEventId;
             const isPlayingHere = evt.eventId === activePlaybackEventId;
+            const isJsErr = evt.eventType === "js-error";
+            const errMeta = evt.errorMeta;
             const matchedSegs = segmentByEventId.get(evt.eventId) || [];
             const hasAssertion = Boolean(
               evt.expectedAssertion?.trim() || matchedSegs.some((s) => s.detectedAssertion)
             );
-            const label =
-              evt.elementMeta.dataTestId ||
-              evt.elementMeta.ariaLabel ||
-              evt.elementMeta.innerText ||
-              evt.elementMeta.id ||
-              evt.elementMeta.cssSelector;
+            const errKindLabel =
+              errMeta?.kind === "unhandled-rejection"
+                ? "Promise Rejection"
+                : errMeta?.kind === "console-error"
+                ? "console.error"
+                : "Laufzeitfehler";
+            const errLocation = errMeta?.source
+              ? errMeta.lineno != null
+                ? errMeta.colno != null
+                  ? `${errMeta.source}:${errMeta.lineno}:${errMeta.colno}`
+                  : `${errMeta.source}:${errMeta.lineno}`
+                : errMeta.source
+              : "";
+            const label = isJsErr
+              ? errMeta?.message || evt.elementMeta.innerText || "JavaScript-Fehler"
+              : evt.elementMeta.dataTestId ||
+                evt.elementMeta.ariaLabel ||
+                evt.elementMeta.innerText ||
+                evt.elementMeta.id ||
+                evt.elementMeta.cssSelector;
 
             return (
               <button
@@ -117,10 +142,16 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 type="button"
                 onClick={() => onSelectEvent(evt)}
                 className={`w-full text-left px-4 py-3 transition-colors block focus-visible:outline-2 focus-visible:outline-indigo-600 ${
+                  isJsErr ? "border-l-[3px] border-l-red-600 " : ""
+                }${
                   isSelected
-                    ? "bg-indigo-50/70"
+                    ? isJsErr
+                      ? "bg-red-50/90"
+                      : "bg-indigo-50/70"
                     : isPlayingHere
                     ? "bg-amber-50/60"
+                    : isJsErr
+                    ? "bg-red-50/35 hover:bg-red-50/70"
                     : "hover:bg-slate-50"
                 }`}
               >
@@ -129,14 +160,29 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     <span className="text-slate-400">#{index + 1}</span>
                     <span className="font-medium text-slate-700">{formatMs(evt.timestampMs)}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-sans font-medium text-slate-700 uppercase">
-                      {evt.eventType}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-sans text-slate-500">&lt;{evt.elementMeta.tagName}&gt;</span>
+                    {isJsErr ? (
+                      <>
+                        <span className="font-sans font-semibold text-red-700 uppercase">
+                          JS-FEHLER
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-sans text-red-600 truncate">{errKindLabel}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-sans font-medium text-slate-700 uppercase">
+                          {evt.eventType}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-sans text-slate-500">&lt;{evt.elementMeta.tagName}&gt;</span>
+                      </>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 text-xs text-slate-500">
+                    {isJsErr && (
+                      <AlertTriangle className="w-3.5 h-3.5 text-red-600" aria-label="JavaScript-Fehler" />
+                    )}
                     {evt.value === "***MASKED***" && (
                       <span className="inline-flex items-center gap-1 text-amber-700" title="Passwort maskiert">
                         <Lock className="w-3.5 h-3.5" aria-hidden="true" />
@@ -155,7 +201,19 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-1 text-sm font-medium text-slate-900 truncate">{label}</div>
+                <div
+                  className={`mt-1 text-sm font-medium truncate ${
+                    isJsErr ? "text-red-900" : "text-slate-900"
+                  }`}
+                >
+                  {label}
+                </div>
+
+                {errLocation && (
+                  <div className="mt-0.5 text-xs text-red-700 font-mono truncate">
+                    Quelle: {errLocation}
+                  </div>
+                )}
 
                 {evt.value && evt.value !== "***MASKED***" && (
                   <div className="mt-0.5 text-xs text-slate-600 font-mono truncate">

@@ -125,7 +125,11 @@ export const InspectorAndTranscript: React.FC<InspectorAndTranscriptProps> = ({
                       ? selectedEvent.postScreenshotDataUrl
                       : selectedEvent.screenshotDataUrl;
                   const preLabel =
-                    selectedEvent.eventType === "submit" ? "Vor Submit" : "Vor Klick";
+                    selectedEvent.eventType === "js-error"
+                      ? "Momentaufnahme bei Fehler"
+                      : selectedEvent.eventType === "submit"
+                      ? "Vor Submit"
+                      : "Vor Klick";
                   const postLabel =
                     selectedEvent.eventType === "submit"
                       ? "Nach Submit (Ergebnis)"
@@ -255,46 +259,84 @@ export const InspectorAndTranscript: React.FC<InspectorAndTranscriptProps> = ({
                 })()}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-                  <div className="font-semibold text-slate-700">Selektor-Metadaten</div>
-                  <div className="text-slate-600 truncate">
-                    <span className="text-slate-400">data-testid: </span>
-                    <span className="font-mono text-slate-900">
-                      {selectedEvent.elementMeta.dataTestId || "—"}
+              {selectedEvent.eventType === "js-error" ? (
+                <div className="p-3.5 bg-red-50 border border-red-200 rounded-lg space-y-2 text-xs">
+                  <div className="font-semibold text-red-900">
+                    JavaScript-Fehlerdetails (
+                    {selectedEvent.errorMeta?.kind === "unhandled-rejection"
+                      ? "Promise Rejection"
+                      : selectedEvent.errorMeta?.kind === "console-error"
+                      ? "console.error"
+                      : "Laufzeitfehler"}
+                    )
+                  </div>
+                  <div className="text-red-950 font-mono font-medium break-words">
+                    {selectedEvent.errorMeta?.message || selectedEvent.elementMeta.innerText || "—"}
+                  </div>
+                  <div className="text-red-800 truncate">
+                    <span className="text-red-600">Quelle: </span>
+                    <span className="font-mono">
+                      {selectedEvent.errorMeta?.source
+                        ? selectedEvent.errorMeta.lineno != null
+                          ? selectedEvent.errorMeta.colno != null
+                            ? `${selectedEvent.errorMeta.source}:${selectedEvent.errorMeta.lineno}:${selectedEvent.errorMeta.colno}`
+                            : `${selectedEvent.errorMeta.source}:${selectedEvent.errorMeta.lineno}`
+                          : selectedEvent.errorMeta.source
+                        : "—"}
                     </span>
                   </div>
-                  <div className="text-slate-600 truncate">
-                    <span className="text-slate-400">aria-label: </span>
-                    <span className="font-mono text-slate-900">
-                      {selectedEvent.elementMeta.ariaLabel || "—"}
-                    </span>
+                  <div className="text-red-800 truncate">
+                    <span className="text-red-600">URL: </span>
+                    <span className="font-mono">{selectedEvent.url}</span>
                   </div>
-                  <div className="text-slate-600 truncate">
-                    <span className="text-slate-400">id / name: </span>
-                    <span className="font-mono text-slate-900">
-                      {selectedEvent.elementMeta.id || "—"} / {selectedEvent.elementMeta.name || "—"}
-                    </span>
-                  </div>
-                  <div className="text-slate-600 truncate">
-                    <span className="text-slate-400">CSS: </span>
-                    <span className="font-mono text-slate-900">
-                      {selectedEvent.elementMeta.cssSelector}
-                    </span>
-                  </div>
+                  {selectedEvent.errorMeta?.stack && (
+                    <pre className="p-2.5 bg-white border border-red-200 rounded text-[11px] font-mono text-red-900 overflow-x-auto whitespace-pre-wrap break-all max-h-36">
+                      {selectedEvent.errorMeta.stack}
+                    </pre>
+                  )}
                 </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                    <div className="font-semibold text-slate-700">Selektor-Metadaten</div>
+                    <div className="text-slate-600 truncate">
+                      <span className="text-slate-400">data-testid: </span>
+                      <span className="font-mono text-slate-900">
+                        {selectedEvent.elementMeta.dataTestId || "—"}
+                      </span>
+                    </div>
+                    <div className="text-slate-600 truncate">
+                      <span className="text-slate-400">aria-label: </span>
+                      <span className="font-mono text-slate-900">
+                        {selectedEvent.elementMeta.ariaLabel || "—"}
+                      </span>
+                    </div>
+                    <div className="text-slate-600 truncate">
+                      <span className="text-slate-400">id / name: </span>
+                      <span className="font-mono text-slate-900">
+                        {selectedEvent.elementMeta.id || "—"} / {selectedEvent.elementMeta.name || "—"}
+                      </span>
+                    </div>
+                    <div className="text-slate-600 truncate">
+                      <span className="text-slate-400">CSS: </span>
+                      <span className="font-mono text-slate-900">
+                        {selectedEvent.elementMeta.cssSelector}
+                      </span>
+                    </div>
+                  </div>
 
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
-                  <div className="font-semibold text-slate-700">Kontext &amp; HTML-Auszug</div>
-                  <div className="text-slate-600 truncate">
-                    <span className="text-slate-400">URL: </span>
-                    <span className="font-mono text-slate-900">{selectedEvent.url}</span>
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                    <div className="font-semibold text-slate-700">Kontext &amp; HTML-Auszug</div>
+                    <div className="text-slate-600 truncate">
+                      <span className="text-slate-400">URL: </span>
+                      <span className="font-mono text-slate-900">{selectedEvent.url}</span>
+                    </div>
+                    <pre className="p-2 bg-white border border-slate-200 rounded text-[11px] font-mono text-slate-700 overflow-x-auto whitespace-pre-wrap break-all max-h-24">
+                      {selectedEvent.elementMeta.outerHTML}
+                    </pre>
                   </div>
-                  <pre className="p-2 bg-white border border-slate-200 rounded text-[11px] font-mono text-slate-700 overflow-x-auto whitespace-pre-wrap break-all max-h-24">
-                    {selectedEvent.elementMeta.outerHTML}
-                  </pre>
                 </div>
-              </div>
+              )}
             </>
           )}
         </div>

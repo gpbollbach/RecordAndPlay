@@ -5,7 +5,9 @@
   window.__voiceTestContentInitialized = true;
 
   let isRecording = false;
+  let recordJsErrors = true;
   let eventSequence = 0;
+  let jsErrorCountInTab = 0;
 
   function isStandaloneReviewPage() {
     return Boolean(
@@ -14,8 +16,39 @@
     );
   }
 
+  function syncJsErrorCaptureBridge() {
+    const enabled = Boolean(isRecording && recordJsErrors);
+    try {
+      if (document.documentElement) {
+        document.documentElement.dataset.recordandplayJsErrors = enabled ? "1" : "0";
+      }
+    } catch {
+      // Ignore DOM dataset errors
+    }
+    try {
+      window.postMessage(
+        {
+          source: "recordandplay-content",
+          type: "SET_JS_ERROR_CAPTURE",
+          enabled,
+        },
+        "*"
+      );
+    } catch {
+      // Ignore postMessage errors
+    }
+  }
+
   function syncRecordingFlag(state) {
+    const wasRecording = isRecording;
     isRecording = state?.status === "recording" && !isStandaloneReviewPage();
+    recordJsErrors = state?.recordJsErrors !== false;
+    if (isRecording && !wasRecording) {
+      jsErrorCountInTab = 0;
+    } else if (!isRecording) {
+      jsErrorCountInTab = 0;
+    }
+    syncJsErrorCaptureBridge();
   }
 
   chrome.storage.local.get(["recordingState"], (result) => {
@@ -285,6 +318,47 @@
     },
     true
   );
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window) return;
+    const msg = event.data;
+    if (!msg || msg.source !== "recordandplay-page-monitor" || msg.type !== "PAGE_JS_ERROR") {
+      return;
+    }
+    if (!isRecording || !recordJsErrors || isStandaloneReviewPage()) return;
+    if (jsErrorCountInTab >= 50) return;
+
+    const p = msg.payload || {};
+    jsErrorCountInTab += 1;
+    eventSequence += 1;
+    const eventId = `err_${Date.now()}_${eventSequence}_${Math.random().toString(36).slice(2, 7)}`;
+
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: "RECORD_JS_ERROR",
+          payload: {
+            eventId,
+            clientEpochMs: Number(p.clientEpochMs) || Date.now(),
+            url: p.url || window.location.href,
+            errorMeta: {
+              kind: p.kind || "runtime-error",
+              message: String(p.message || "Unbekannter JavaScript-Fehler"),
+              source: p.source || null,
+              lineno: typeof p.lineno === "number" ? p.lineno : null,
+              colno: typeof p.colno === "number" ? p.colno : null,
+              stack: p.stack || null,
+            },
+          },
+        },
+        () => {
+          void chrome.runtime.lastError;
+        }
+      );
+    } catch {
+      // Ignore messaging errors if extension context invalidated
+    }
+  });
 
   // ---------------- Live In-Browser Replay Runner ----------------
 

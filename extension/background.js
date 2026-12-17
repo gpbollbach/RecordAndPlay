@@ -2,9 +2,13 @@ const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
 const DEFAULT_BACKEND_URL = "http://localhost:3000";
 const MIN_CAPTURE_INTERVAL_MS = 520;
 const POST_CAPTURE_DELAY_MS = 600;
+const MAX_JS_ERRORS_PER_SESSION = 50;
+const MIN_JS_ERROR_SCREENSHOT_INTERVAL_MS = 2000;
 
 let inMemoryLastBundle = null;
 let lastCaptureEpochMs = 0;
+let lastJsErrorShotEpochMs = 0;
+let jsErrorCountInSession = 0;
 let captureQueuePromise = Promise.resolve();
 let stateWriteChain = Promise.resolve();
 let isRecordingFast = null;
@@ -20,6 +24,7 @@ function getDefaultState() {
     startUrl: null,
     backendUrl: DEFAULT_BACKEND_URL,
     recordAudio: false,
+    recordJsErrors: true,
     micGranted: false,
     events: [],
     lastBundleMeta: null,
@@ -290,6 +295,10 @@ async function handleStartRecording(options = {}) {
     typeof options?.recordAudio === "boolean"
       ? options.recordAudio
       : Boolean(current.recordAudio);
+  const useJsErrors =
+    typeof options?.recordJsErrors === "boolean"
+      ? options.recordJsErrors
+      : current.recordJsErrors !== false;
 
   if (useAudio) {
     await ensureOffscreenDocument();
@@ -307,6 +316,8 @@ async function handleStartRecording(options = {}) {
 
   inMemoryLastBundle = null;
   preCaptureSlot = null;
+  lastJsErrorShotEpochMs = 0;
+  jsErrorCountInSession = 0;
   cancelPendingPostCapture();
   isRecordingFast = true;
 
@@ -318,6 +329,7 @@ async function handleStartRecording(options = {}) {
     startUrl,
     backendUrl: options?.backendUrl || state.backendUrl || DEFAULT_BACKEND_URL,
     recordAudio: useAudio,
+    recordJsErrors: useJsErrors,
     micGranted: useAudio ? true : state.micGranted,
     events: [],
     lastBundleMeta: null,
@@ -326,8 +338,17 @@ async function handleStartRecording(options = {}) {
 
   syncActionBadge("recording");
 
-  // Ensure content script is active in the current tab even if it was opened before extension reload
+  // Ensure content & MAIN-world error monitor scripts are active in the current tab even if opened before extension reload
   if (activeTab?.id && activeTab.url && /^https?:/i.test(activeTab.url)) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: activeTab.id },
+        files: ["page-error-monitor.js"],
+        world: "MAIN",
+      });
+    } catch {
+      // Already injected or restricted page
+    }
     try {
       await chrome.scripting.executeScript({
         target: { tabId: activeTab.id },
@@ -688,6 +709,28 @@ async function runReplayLoop(runToken) {
       if (replayRuntime.runToken !== runToken) return;
 
       const evt = events[idx];
+      if (evt.eventType === "js-error") {
+        replayState = {
+          ...replayState,
+          status: "running",
+          currentIndex: idx,
+          pauseReason: null,
+          pauseEventId: null,
+          stepResults: {
+            ...replayState.stepResults,
+            [evt.eventId]: {
+              status: "passed",
+              durationMs: 0,
+              usedLocator: null,
+              error: null,
+              overrideUsed: "JS-Fehler (übersprungen)",
+            },
+          },
+        };
+        broadcastReplayState();
+        continue;
+      }
+
       const stepStartMs = Date.now();
       const assertions = collectEventAssertions(bundle, evt);
       const resolution = resolveReplayStepInput(evt, overrides);
@@ -960,6 +1003,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === "SET_RECORD_JS_ERRORS") {
+    mutateState((state) => ({ ...state, recordJsErrors: Boolean(message.recordJsErrors) }))
+      .then((state) => sendResponse({ ok: true, state: sanitizeStateForUi(state) }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
   if (message?.type === "SET_MIC_GRANTED") {
     mutateState((state) => ({ ...state, micGranted: Boolean(message.granted) }))
       .then((state) => sendResponse({ ok: true, state: sanitizeStateForUi(state) }))
@@ -971,6 +1021,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     handleStartRecording({
       backendUrl: message.backendUrl,
       recordAudio: message.recordAudio,
+      recordJsErrors: message.recordJsErrors,
     })
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
@@ -1095,6 +1146,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     inMemoryLastBundle = null;
     isRecordingFast = false;
     preCaptureSlot = null;
+    lastJsErrorShotEpochMs = 0;
+    jsErrorCountInSession = 0;
     cancelPendingPostCapture();
     replayRuntime.runToken += 1;
     if (replayRuntime.pauseResolver) {
@@ -1120,6 +1173,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       ...getDefaultState(),
       backendUrl: state.backendUrl,
       recordAudio: state.recordAudio,
+      recordJsErrors: state.recordJsErrors !== false,
       micGranted: state.micGranted,
     }))
       .then((state) => sendResponse({ ok: true, state: sanitizeStateForUi(state) }))
@@ -1216,6 +1270,97 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         // Fallback for SPA / HTML5-blocked submits where no native 'submit' event fires
         schedulePostActionCapture(payload.eventId, tabId, windowId);
       }
+    }
+
+    mutatePromise
+      .then(() => sendResponse({ ok: true }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message?.type === "RECORD_JS_ERROR") {
+    const payload = message.payload;
+    if (
+      !payload ||
+      isRecordingFast === false ||
+      jsErrorCountInSession >= MAX_JS_ERRORS_PER_SESSION
+    ) {
+      sendResponse({ ok: false });
+      return false;
+    }
+
+    const rawErr = payload.errorMeta || {};
+    const errorMeta = {
+      kind: ["runtime-error", "unhandled-rejection", "console-error"].includes(rawErr.kind)
+        ? rawErr.kind
+        : "runtime-error",
+      message: String(rawErr.message || "Unbekannter JavaScript-Fehler").slice(0, 500),
+      source: rawErr.source ? String(rawErr.source).slice(0, 260) : null,
+      lineno: typeof rawErr.lineno === "number" ? rawErr.lineno : null,
+      colno: typeof rawErr.colno === "number" ? rawErr.colno : null,
+      stack: rawErr.stack ? String(rawErr.stack).slice(0, 2000) : null,
+    };
+
+    const now = Date.now();
+    const windowId = sender?.tab?.windowId ?? null;
+    let screenshotPromise = null;
+    if (now - lastJsErrorShotEpochMs >= MIN_JS_ERROR_SCREENSHOT_INTERVAL_MS) {
+      lastJsErrorShotEpochMs = now;
+      screenshotPromise = captureVisibleTabRateLimited(windowId);
+    }
+
+    jsErrorCountInSession += 1;
+
+    const mutatePromise = mutateState((state) => {
+      if (state.status !== "recording" || state.recordJsErrors === false) return state;
+      const existingErrCount = state.events.filter((e) => e.eventType === "js-error").length;
+      if (existingErrCount >= MAX_JS_ERRORS_PER_SESSION) return state;
+
+      const timestampMs = Math.max(
+        0,
+        (payload.clientEpochMs || Date.now()) - (state.startedAtEpochMs || Date.now())
+      );
+
+      const record = {
+        eventId: payload.eventId,
+        timestampMs,
+        eventType: "js-error",
+        url: payload.url || "",
+        value: null,
+        errorMeta,
+        elementMeta: {
+          tagName: "window",
+          id: null,
+          name: null,
+          dataTestId: null,
+          ariaLabel: null,
+          placeholder: null,
+          role: null,
+          inputType: null,
+          innerText: errorMeta.message,
+          cssSelector: errorMeta.kind,
+          outerHTML: errorMeta.stack || errorMeta.message,
+        },
+        screenshotDataUrl: null,
+        postScreenshotDataUrl: null,
+      };
+      return {
+        ...state,
+        events: [...state.events, record],
+      };
+    });
+
+    if (screenshotPromise) {
+      const attachPromise = (async () => {
+        const [savedState, dataUrl] = await Promise.all([mutatePromise, screenshotPromise]);
+        if (savedState.status !== "recording" || !dataUrl) return;
+        await attachEventScreenshotField(payload.eventId, "screenshotDataUrl", dataUrl);
+      })()
+        .catch(() => {})
+        .finally(() => {
+          pendingScreenshotAttachments.delete(attachPromise);
+        });
+      pendingScreenshotAttachments.add(attachPromise);
     }
 
     mutatePromise

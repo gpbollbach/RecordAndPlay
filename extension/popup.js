@@ -11,6 +11,7 @@ const recordingInfoTextEl = document.getElementById("recordingInfoText");
 const exportControlsEl = document.getElementById("exportControls");
 
 const recordAudioCheckbox = document.getElementById("recordAudioCheckbox");
+const recordJsErrorsCheckbox = document.getElementById("recordJsErrorsCheckbox");
 const micPermissionWrap = document.getElementById("micPermissionWrap");
 const micPermissionBtn = document.getElementById("micPermissionBtn");
 const startBtn = document.getElementById("startBtn");
@@ -96,6 +97,9 @@ function renderState(state) {
   }
 
   syncAudioToggleUi(state.recordAudio);
+  if (recordJsErrorsCheckbox) {
+    recordJsErrorsCheckbox.checked = state.recordJsErrors !== false;
+  }
 
   eventCountEl.textContent = String(state.events?.length ?? state.lastBundle?.events?.length ?? 0);
   updateTimerDisplay(state);
@@ -112,9 +116,10 @@ function renderState(state) {
     statusTextEl.textContent = "Aufnahme läuft";
     statusTextEl.classList.add("recording");
     metricsPanelEl.classList.add("recording-active");
+    const errSuffix = state.recordJsErrors !== false ? ", JS-Fehler" : "";
     recordingInfoTextEl.innerHTML = state.recordAudio
-      ? 'Aufnahme aktiv: DOM-Events, Screenshots &amp; Mikrofon-Audio. Passwörter werden als <code style="font-family: monospace;">***MASKED***</code> maskiert.'
-      : 'Aufnahme aktiv: DOM-Events &amp; Screenshots (ohne Audio). Passwörter werden als <code style="font-family: monospace;">***MASKED***</code> maskiert.';
+      ? `Aufnahme aktiv: DOM-Events, Screenshots${errSuffix} &amp; Mikrofon-Audio. Passwörter werden als <code style="font-family: monospace;">***MASKED***</code> maskiert.`
+      : `Aufnahme aktiv: DOM-Events, Screenshots${errSuffix} (ohne Audio). Passwörter werden als <code style="font-family: monospace;">***MASKED***</code> maskiert.`;
     idleControlsEl.hidden = true;
     recordingControlsEl.hidden = false;
     exportControlsEl.hidden = true;
@@ -177,6 +182,16 @@ recordAudioCheckbox.addEventListener("change", async () => {
   }
 });
 
+if (recordJsErrorsCheckbox) {
+  recordJsErrorsCheckbox.addEventListener("change", async () => {
+    const enabled = Boolean(recordJsErrorsCheckbox.checked);
+    const res = await sendBackgroundMessage({ type: "SET_RECORD_JS_ERRORS", recordJsErrors: enabled });
+    if (res?.state) {
+      currentState = res.state;
+    }
+  });
+}
+
 backendUrlInput.addEventListener("change", async () => {
   const cleaned = backendUrlInput.value.trim().replace(/\/+$/, "");
   backendUrlInput.value = cleaned || "http://localhost:3000";
@@ -210,6 +225,7 @@ startBtn.addEventListener("click", async () => {
     const res = await sendBackgroundMessage({
       type: "START_RECORDING",
       recordAudio: Boolean(recordAudioCheckbox.checked),
+      recordJsErrors: recordJsErrorsCheckbox ? Boolean(recordJsErrorsCheckbox.checked) : true,
     });
     if (!res?.ok) {
       throw new Error(res?.error || "Aufnahme konnte nicht gestartet werden.");

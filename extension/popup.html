@@ -236,7 +236,7 @@
   </head>
   <body>
     <header class="header">
-      <div class="brand">RecordAndPlay <span class="version-tag">v1.2.6</span></div>
+      <div class="brand">RecordAndPlay <span class="version-tag">v1.2.7</span></div>
       <div id="statusText" class="status-text">Bereit</div>
     </header>
 
@@ -266,6 +266,16 @@
           <button id="micPermissionBtn" class="btn-ghost" type="button">
             Mikrofon-Berechtigung prüfen / freigeben
           </button>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom: 2px;">
+        <label class="checkbox-row" for="recordJsErrorsCheckbox">
+          <input id="recordJsErrorsCheckbox" type="checkbox" checked />
+          <span>JavaScript-Fehler mitschneiden</span>
+        </label>
+        <div class="hint">
+          Erfasst Laufzeitfehler, unhandled Rejections &amp; <code style="font-family: monospace;">console.error</code> während der Aufnahme.
         </div>
       </div>
 
