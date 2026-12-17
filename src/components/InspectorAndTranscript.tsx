@@ -364,54 +364,29 @@ export const InspectorAndTranscript: React.FC<InspectorAndTranscriptProps> = ({
               )}
 
               {selectedEvent.domSnapshot?.html && (
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-slate-800">
-                        DOM-Abbild zum Fehlerzeitpunkt
-                      </span>
-                      <span className="font-mono text-[11px] tabular-nums text-slate-500">
-                        {[
-                          selectedEvent.domSnapshot.nodeCount
-                            ? `${selectedEvent.domSnapshot.nodeCount} Elemente`
-                            : null,
-                          `${Math.max(1, Math.round(selectedEvent.domSnapshot.html.length / 1024))} KB`,
-                          selectedEvent.domSnapshot.truncated ? "gekürzt bei 1,5 MB" : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void copyDomSnapshot(selectedEvent)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 whitespace-nowrap"
-                      >
-                        {copiedDomEventId === selectedEvent.eventId ? (
-                          <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
-                        ) : (
-                          <Copy className="w-3 h-3" aria-hidden="true" />
-                        )}
-                        <span>
-                          {copiedDomEventId === selectedEvent.eventId ? "Kopiert" : "DOM kopieren"}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => downloadDomSnapshot(selectedEvent)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 whitespace-nowrap"
-                      >
-                        <Download className="w-3 h-3" aria-hidden="true" />
-                        <span>DOM als .html laden</span>
-                      </button>
-                    </div>
-                  </div>
-                  <pre className="p-2.5 bg-slate-900 text-slate-100 rounded-md text-[11px] font-mono overflow-auto whitespace-pre-wrap break-all max-h-52">
-                    {selectedEvent.domSnapshot.html.length > 120000
-                      ? `${selectedEvent.domSnapshot.html.slice(0, 120000)}\n\n... [Vorschau bei 120.000 Zeichen gekürzt — vollständiges HTML über „DOM kopieren“ oder „DOM als .html laden“]`
-                      : selectedEvent.domSnapshot.html}
-                  </pre>
+                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void copyDomSnapshot(selectedEvent)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 whitespace-nowrap"
+                  >
+                    {copiedDomEventId === selectedEvent.eventId ? (
+                      <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    <span>
+                      {copiedDomEventId === selectedEvent.eventId ? "Kopiert" : "DOM kopieren"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadDomSnapshot(selectedEvent)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 whitespace-nowrap"
+                  >
+                    <Download className="w-3 h-3" aria-hidden="true" />
+                    <span>DOM als .html laden</span>
+                  </button>
                 </div>
               )}
             </>

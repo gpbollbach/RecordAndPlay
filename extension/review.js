@@ -57,7 +57,6 @@ const generatedFilename = document.getElementById("generatedFilename");
 const testNameInput = document.getElementById("testNameInput");
 const parameterizeUsernameCheckbox = document.getElementById("parameterizeUsernameCheckbox");
 const copyBugReportBtn = document.getElementById("copyBugReportBtn");
-const downloadBugReportBtn = document.getElementById("downloadBugReportBtn");
 const downloadDomHtmlBtn = document.getElementById("downloadDomHtmlBtn");
 const copyCodeBtn = document.getElementById("copyCodeBtn");
 const downloadCodeBtn = document.getElementById("downloadCodeBtn");
@@ -699,47 +698,6 @@ function renderInspector() {
     `;
   }
 
-  if (evt.domSnapshot && typeof evt.domSnapshot.html === "string") {
-    const snap = evt.domSnapshot;
-    const kb = Math.max(1, Math.round(snap.html.length / 1024));
-    const domBox = document.createElement("div");
-    domBox.className = "dom-snapshot-box";
-    const metaInfo = [
-      snap.nodeCount ? `${snap.nodeCount} Elemente` : null,
-      `${kb} KB`,
-      snap.truncated ? "gekürzt bei 1,5 MB" : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-
-    domBox.innerHTML = `
-      <div class="dom-snapshot-head">
-        <div>
-          <strong>DOM-Abbild zum Fehlerzeitpunkt</strong>
-          <span class="mono" style="margin-left: 8px; font-size: 11px; color: #64748b;">${escapeHtml(metaInfo)}</span>
-        </div>
-        <div class="dom-snapshot-actions">
-          <button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 11px;" data-dom-action="copy">
-            DOM kopieren
-          </button>
-          <button type="button" class="btn-secondary" style="padding: 4px 9px; font-size: 11px;" data-dom-action="download">
-            DOM als .html laden
-          </button>
-        </div>
-      </div>
-      <pre class="dom-snapshot-pre mono"></pre>
-    `;
-    const preEl = domBox.querySelector(".dom-snapshot-pre");
-    if (preEl) {
-      const maxPreviewChars = 120000;
-      preEl.textContent =
-        snap.html.length > maxPreviewChars
-          ? `${snap.html.slice(0, maxPreviewChars)}\n\n... [Vorschau bei 120.000 Zeichen gekürzt — vollständiges HTML über „DOM kopieren“ oder „DOM als .html laden“]`
-          : snap.html;
-    }
-    selectorMetaGrid.appendChild(domBox);
-  }
-
   stepEditor.hidden = false;
   stepTimeLabel.textContent = formatMs(evt.timestampMs);
   stepNoteInput.value = evt.spokenNote || "";
@@ -1097,28 +1055,6 @@ chrome.runtime.onMessage.addListener((message) => {
     }
     renderReplayControls();
     renderTimeline();
-  }
-});
-
-selectorMetaGrid.addEventListener("click", async (event) => {
-  const domBtn = event.target.closest("[data-dom-action]");
-  if (!domBtn || !currentBundle || !selectedEventId) return;
-  const evt = currentBundle.events.find((e) => e.eventId === selectedEventId);
-  const html = evt?.domSnapshot?.html;
-  if (!html) return;
-
-  const action = domBtn.getAttribute("data-dom-action");
-  if (action === "copy") {
-    try {
-      await navigator.clipboard.writeText(html);
-      showBanner("DOM-Snapshot in die Zwischenablage kopiert.");
-    } catch {
-      showBanner("Kopieren fehlgeschlagen — bitte als .html herunterladen.");
-    }
-  } else if (action === "download") {
-    const filename = `dom-snapshot-${evt.eventId || Date.now()}.html`;
-    triggerDownload(new Blob([html], { type: "text/html;charset=utf-8" }), filename);
-    showBanner(`${filename} heruntergeladen.`);
   }
 });
 
@@ -1728,14 +1664,6 @@ copyBugReportBtn.addEventListener("click", async () => {
   const markdown = generateBugReportMarkdown(currentBundle, currentReplayState);
   await navigator.clipboard.writeText(markdown);
   showBanner("Bug-Bericht (.md) in die Zwischenablage kopiert.");
-});
-
-downloadBugReportBtn.addEventListener("click", () => {
-  if (!currentBundle) return;
-  const markdown = generateBugReportMarkdown(currentBundle, currentReplayState);
-  const filename = `bug-report-${currentBundle.sessionId || Date.now()}.md`;
-  triggerDownload(new Blob([markdown], { type: "text/markdown;charset=utf-8" }), filename);
-  showBanner(`${filename} heruntergeladen.`);
 });
 
 function findPrimaryDomSnapshot(bundle = currentBundle) {

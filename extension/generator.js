@@ -1498,36 +1498,6 @@ export function generateStandaloneReviewHtml(session, options = {}) {
               '</div>';
           }
 
-          if (evt.domSnapshot && typeof evt.domSnapshot.html === "string") {
-            var snap = evt.domSnapshot;
-            var kb = Math.max(1, Math.round(snap.html.length / 1024));
-            var infoParts = [];
-            if (snap.nodeCount) infoParts.push(snap.nodeCount + " Elemente");
-            infoParts.push(kb + " KB");
-            if (snap.truncated) infoParts.push("gekürzt bei 1,5 MB");
-            var domBox = document.createElement("div");
-            domBox.className = "dom-snapshot-box";
-            domBox.innerHTML =
-              '<div class="dom-snapshot-head">' +
-                '<div><strong>DOM-Abbild zum Fehlerzeitpunkt</strong>' +
-                  '<span class="mono" style="margin-left:8px;font-size:11px;color:#64748b;">' + esc(infoParts.join(" · ")) + '</span>' +
-                '</div>' +
-                '<div class="dom-snapshot-actions">' +
-                  '<button type="button" class="btn-secondary" style="padding:4px 9px;font-size:11px;" data-dom-action="copy">DOM kopieren</button>' +
-                  '<button type="button" class="btn-secondary" style="padding:4px 9px;font-size:11px;" data-dom-action="download">DOM als .html laden</button>' +
-                '</div>' +
-              '</div>' +
-              '<pre class="dom-snapshot-pre mono"></pre>';
-            var preEl = domBox.querySelector(".dom-snapshot-pre");
-            if (preEl) {
-              var maxPreview = 120000;
-              preEl.textContent =
-                snap.html.length > maxPreview
-                  ? snap.html.slice(0, maxPreview) + "\\n\\n... [Vorschau bei 120.000 Zeichen gekürzt — vollständiges HTML über Kopieren / .html laden]"
-                  : snap.html;
-            }
-            selectorMetaGrid.appendChild(domBox);
-          }
         }
 
         function selectStepByIndex(idx) {
@@ -1892,26 +1862,6 @@ export function generateStandaloneReviewHtml(session, options = {}) {
           if (mode === "pre" || mode === "post") {
             shotModeByEventId[selectedEventId] = mode;
             renderInspector();
-          }
-        });
-
-        selectorMetaGrid.addEventListener("click", function (event) {
-          var domBtn = event.target.closest("[data-dom-action]");
-          if (!domBtn || !selectedEventId) return;
-          var evt = events.find(function (e) { return e.eventId === selectedEventId; });
-          var html = evt && evt.domSnapshot && evt.domSnapshot.html;
-          if (!html) return;
-          var action = domBtn.getAttribute("data-dom-action");
-          if (action === "copy") {
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(html).then(function () {
-                showBanner("DOM-Snapshot in die Zwischenablage kopiert.");
-              }).catch(function () {
-                showBanner("Kopieren blockiert — bitte als .html herunterladen.");
-              });
-            }
-          } else if (action === "download") {
-            triggerDownload(html, "text/html;charset=utf-8", "dom-snapshot-" + (evt.eventId || "error") + ".html");
           }
         });
 
