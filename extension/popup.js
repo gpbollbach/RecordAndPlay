@@ -1,38 +1,30 @@
-import { base64ToBlob, generateTestCode } from "./generator.js";
-
 const statusTextEl = document.getElementById("statusText");
-const metricsPanelEl = document.getElementById("metricsPanel");
+const capturePanelEl = document.getElementById("capturePanel");
+const recordingStateViewEl = document.getElementById("recordingStateView");
+const standbyStateViewEl = document.getElementById("standbyStateView");
 const timerValueEl = document.getElementById("timerValue");
 const eventCountEl = document.getElementById("eventCount");
-
-const idleControlsEl = document.getElementById("idleControls");
-const recordingControlsEl = document.getElementById("recordingControls");
 const recordingInfoTextEl = document.getElementById("recordingInfoText");
-const exportControlsEl = document.getElementById("exportControls");
+
+const tabModeTitleEl = document.getElementById("tabModeTitle");
+const tabModeSubEl = document.getElementById("tabModeSub");
 
 const recordAudioCheckbox = document.getElementById("recordAudioCheckbox");
 const recordJsErrorsCheckbox = document.getElementById("recordJsErrorsCheckbox");
+const watchToastCheckbox = document.getElementById("watchToastCheckbox");
+const optionsSummaryMetaEl = document.getElementById("optionsSummaryMeta");
 const micPermissionWrap = document.getElementById("micPermissionWrap");
 const micPermissionBtn = document.getElementById("micPermissionBtn");
-const startBtn = document.getElementById("startBtn");
-const openReviewEmptyBtn = document.getElementById("openReviewEmptyBtn");
-const stopBtn = document.getElementById("stopBtn");
 
+const startBtn = document.getElementById("startBtn");
+const stopBtn = document.getElementById("stopBtn");
 const openReviewBtn = document.getElementById("openReviewBtn");
-const downloadCodeBtn = document.getElementById("downloadCodeBtn");
-const copyCodeBtn = document.getElementById("copyCodeBtn");
-const extraDownloadRow = document.getElementById("extraDownloadRow");
-const downloadAudioBtn = document.getElementById("downloadAudioBtn");
-const downloadJsonBtn = document.getElementById("downloadJsonBtn");
 const resetBtn = document.getElementById("resetBtn");
 
-const backendUrlInput = document.getElementById("backendUrl");
-const uploadServerBtn = document.getElementById("uploadServerBtn");
 const feedbackBox = document.getElementById("feedbackBox");
 
 const watchSectionEl = document.getElementById("watchSection");
 const watchEnabledCheckbox = document.getElementById("watchEnabledCheckbox");
-const watchToastCheckbox = document.getElementById("watchToastCheckbox");
 const watchSiteStatusEl = document.getElementById("watchSiteStatus");
 const watchLiveBarEl = document.getElementById("watchLiveBar");
 const watchBufferCountEl = document.getElementById("watchBufferCount");
@@ -93,44 +85,46 @@ function sendBackgroundMessage(message) {
   });
 }
 
-function triggerDownload(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
 function updateTimerDisplay(state) {
   if (state?.status === "recording" && state.startedAtEpochMs) {
     timerValueEl.textContent = formatDuration(Date.now() - state.startedAtEpochMs);
-  } else if (state?.lastBundle?.durationMs != null) {
-    timerValueEl.textContent = formatDuration(state.lastBundle.durationMs);
   } else {
     timerValueEl.textContent = "00:00";
   }
 }
 
+function syncOptionsSummary() {
+  if (!optionsSummaryMetaEl) return;
+  const active = [];
+  if (recordAudioCheckbox?.checked) active.push("Audio");
+  if (recordJsErrorsCheckbox?.checked !== false) active.push("JS-Fehler");
+  if (watchToastCheckbox?.checked !== false) active.push("Overlay");
+  optionsSummaryMetaEl.textContent = active.length > 0 ? active.join(" · ") : "Keine";
+}
+
 function syncAudioToggleUi(recordAudio) {
   recordAudioCheckbox.checked = Boolean(recordAudio);
   micPermissionWrap.hidden = !recordAudioCheckbox.checked;
+  syncOptionsSummary();
+}
+
+function getMatchedRuleForCurrentTab() {
+  const matcher = globalThis.RecordAndPlayWatchlist;
+  if (currentWatchConfig?.enabled === false || !matcher || !currentTabInfo.url) {
+    return null;
+  }
+  return matcher.findMatchingWatchRule(currentTabInfo.url, currentWatchConfig);
 }
 
 function renderState(state) {
   currentState = state;
-  if (state.backendUrl && document.activeElement !== backendUrlInput) {
-    backendUrlInput.value = state.backendUrl;
-  }
-
   syncAudioToggleUi(state.recordAudio);
   if (recordJsErrorsCheckbox) {
     recordJsErrorsCheckbox.checked = state.recordJsErrors !== false;
   }
+  syncOptionsSummary();
 
-  eventCountEl.textContent = String(state.events?.length ?? state.lastBundle?.events?.length ?? 0);
+  eventCountEl.textContent = String(state.events?.length ?? 0);
   updateTimerDisplay(state);
 
   if (timerIntervalId) {
@@ -138,61 +132,74 @@ function renderState(state) {
     timerIntervalId = null;
   }
 
-  statusTextEl.className = "status-text";
-  metricsPanelEl.classList.remove("recording-active");
+  const isRecording = state.status === "recording";
+  capturePanelEl.classList.toggle("recording-active", isRecording);
+  recordingStateViewEl.hidden = !isRecording;
+  standbyStateViewEl.hidden = isRecording;
+  if (watchSectionEl) {
+    watchSectionEl.hidden = isRecording;
+  }
 
-  if (state.status === "recording") {
+  if (isRecording) {
     statusTextEl.textContent = "Aufnahme läuft";
-    statusTextEl.classList.add("recording");
-    metricsPanelEl.classList.add("recording-active");
+    statusTextEl.className = "status-text recording";
     const errSuffix = state.recordJsErrors !== false ? ", JS-Fehler" : "";
     recordingInfoTextEl.innerHTML = state.recordAudio
-      ? `Aufnahme aktiv: DOM-Events, Screenshots${errSuffix} &amp; Mikrofon-Audio. Passwörter werden als <code style="font-family: monospace;">***MASKED***</code> maskiert.`
-      : `Aufnahme aktiv: DOM-Events, Screenshots${errSuffix} (ohne Audio). Passwörter werden als <code style="font-family: monospace;">***MASKED***</code> maskiert.`;
-    idleControlsEl.hidden = true;
-    recordingControlsEl.hidden = false;
-    exportControlsEl.hidden = true;
+      ? `Aufnahme aktiv: DOM-Events, Screenshots${errSuffix} &amp; Mikrofon-Audio. Passwörter werden als <code class="mono">***MASKED***</code> maskiert.`
+      : `Aufnahme aktiv: DOM-Events, Screenshots${errSuffix} (ohne Audio). Passwörter werden als <code class="mono">***MASKED***</code> maskiert.`;
     startBtn.disabled = true;
     stopBtn.disabled = false;
     timerIntervalId = setInterval(() => updateTimerDisplay(currentState), 500);
-  } else if (state.status === "stopped" || state.status === "done" || state.status === "uploading") {
-    statusTextEl.textContent =
-      state.status === "uploading"
-        ? "Server-Upload..."
-        : state.status === "done"
-        ? "Fertig (gesendet)"
-        : "Fertig (lokal bereit)";
-    if (state.status === "done" || state.status === "stopped") {
-      statusTextEl.classList.add("done");
-    }
-    idleControlsEl.hidden = true;
-    recordingControlsEl.hidden = true;
-    exportControlsEl.hidden = !state.hasBufferedBundle;
-    if (!state.hasBufferedBundle) {
-      idleControlsEl.hidden = false;
-      startBtn.disabled = false;
-    }
-    const hasAudio = Boolean(state.lastBundle?.hasAudio);
-    downloadAudioBtn.hidden = !hasAudio;
-    downloadAudioBtn.disabled = !hasAudio;
-    extraDownloadRow.style.gridTemplateColumns = hasAudio ? "1fr 1fr" : "1fr";
-    uploadServerBtn.disabled = state.status === "uploading";
   } else {
-    statusTextEl.textContent = "Bereit";
-    idleControlsEl.hidden = false;
-    recordingControlsEl.hidden = true;
-    exportControlsEl.hidden = true;
     startBtn.disabled = false;
     stopBtn.disabled = true;
-  }
-
-  if (watchSectionEl) {
-    watchSectionEl.hidden = state.status === "recording";
+    const hasBuffered = Boolean(state.hasBufferedBundle && state.lastBundleMeta);
+    const bufferedEvents = state.lastBundleMeta?.events?.length ?? 0;
+    if (hasBuffered) {
+      openReviewBtn.textContent = `Letzte Session öffnen (${bufferedEvents} Events)`;
+      resetBtn.hidden = false;
+    } else {
+      openReviewBtn.textContent = "Review-Tab öffnen";
+      resetBtn.hidden = true;
+    }
+    renderStandbySummary();
   }
 
   micPermissionBtn.textContent = state.micGranted
     ? "Mikrofon freigegeben (erneut prüfen)"
     : "Mikrofon-Berechtigung prüfen / freigeben";
+}
+
+function renderStandbySummary() {
+  if (!currentState || currentState.status === "recording") return;
+  const matched = getMatchedRuleForCurrentTab();
+  const isWebUrl = Boolean(currentTabInfo.url && /^https?:/i.test(currentTabInfo.url));
+
+  if (!isWebUrl) {
+    statusTextEl.textContent = "Bereit";
+    statusTextEl.className = "status-text";
+    tabModeTitleEl.textContent = "Bereit für Vollaufnahme";
+    tabModeSubEl.textContent = "Keine Web-URL im aktiven Tab";
+    tabModeSubEl.className = "standby-sub";
+  } else if (currentWatchConfig?.enabled === false) {
+    statusTextEl.textContent = "Pausiert";
+    statusTextEl.className = "status-text";
+    tabModeTitleEl.textContent = "URL-Auto-Schutz pausiert";
+    tabModeSubEl.textContent = shortenUrlLabel(currentTabInfo.url);
+    tabModeSubEl.className = "standby-sub";
+  } else if (matched) {
+    statusTextEl.textContent = "Auto-Schutz";
+    statusTextEl.className = "status-text watch";
+    tabModeTitleEl.textContent = "Auto-Schutz aktiv";
+    tabModeSubEl.textContent = `Regel: ${matched.pattern}`;
+    tabModeSubEl.className = "standby-sub watch";
+  } else {
+    statusTextEl.textContent = "Bereit";
+    statusTextEl.className = "status-text";
+    tabModeTitleEl.textContent = "Bereit für Aufnahme";
+    tabModeSubEl.textContent = `${shortenUrlLabel(currentTabInfo.url)} · nicht überwacht`;
+    tabModeSubEl.className = "standby-sub";
+  }
 }
 
 function formatIncidentTime(iso) {
@@ -221,12 +228,10 @@ function renderWatchState() {
   const rules = Array.isArray(currentWatchConfig?.rules) ? currentWatchConfig.rules : [];
   watchEnabledCheckbox.checked = currentWatchConfig?.enabled !== false;
   watchToastCheckbox.checked = currentWatchConfig?.showInPageToast !== false;
+  syncOptionsSummary();
 
-  const matcher = globalThis.RecordAndPlayWatchlist;
-  const matched =
-    currentWatchConfig?.enabled !== false && matcher && currentTabInfo.url
-      ? matcher.findMatchingWatchRule(currentTabInfo.url, currentWatchConfig)
-      : null;
+  const matched = getMatchedRuleForCurrentTab();
+  renderStandbySummary();
 
   if (!currentTabInfo.url || !/^https?:/i.test(currentTabInfo.url)) {
     watchSiteStatusEl.textContent = "Keine Web-URL";
@@ -238,7 +243,7 @@ function renderWatchState() {
     watchSiteStatusEl.textContent = "Überwacht";
     watchSiteStatusEl.className = "watch-site-status active";
   } else {
-    watchSiteStatusEl.textContent = "Seite nicht überwacht";
+    watchSiteStatusEl.textContent = "Nicht überwacht";
     watchSiteStatusEl.className = "watch-site-status";
   }
 
@@ -248,7 +253,7 @@ function renderWatchState() {
       const stepCount = Math.min(maxSteps, Math.max(0, Number(currentTabInfo.bufferedStepCount || 0)));
       watchLiveBarEl.hidden = false;
       if (watchBufferCountEl) {
-        watchBufferCountEl.textContent = `${stepCount} / ${maxSteps} Schritte gepuffert`;
+        watchBufferCountEl.textContent = `${stepCount} / ${maxSteps} gepuffert`;
       }
       if (watchSlotRowEl) {
         Array.from(watchSlotRowEl.querySelectorAll("[data-slot]")).forEach((slotEl) => {
@@ -258,7 +263,7 @@ function renderWatchState() {
       }
       if (watchOpenReviewNowBtn) {
         watchOpenReviewNowBtn.textContent =
-          stepCount > 0 ? `In Review öffnen (${stepCount})` : "Review-Tab öffnen";
+          stepCount > 0 ? `In Review öffnen (${stepCount})` : "In Review öffnen";
       }
     } else {
       watchLiveBarEl.hidden = true;
@@ -298,7 +303,6 @@ function renderWatchState() {
   if (rules.length === 0) {
     const emptyEl = document.createElement("div");
     emptyEl.className = "hint";
-    emptyEl.style.marginTop = "0";
     emptyEl.textContent =
       "Noch keine URLs hinterlegt. Sub-URLs & Wildcards (*) werden automatisch abgedeckt.";
     watchRuleListEl.appendChild(emptyEl);
@@ -309,8 +313,6 @@ function renderWatchState() {
 
       const left = document.createElement("label");
       left.className = "watch-rule-left";
-      left.style.marginBottom = "0";
-      left.style.cursor = "pointer";
 
       const chk = document.createElement("input");
       chk.type = "checkbox";
@@ -461,7 +463,7 @@ async function addWatchPattern(rawPattern) {
   if (watchPatternInput) {
     watchPatternInput.value = "";
   }
-  showFeedback(`Watchlist-Regel „${normalized}“ aktiviert.`, "success");
+  showFeedback(`URL-Auto-Schutz für „${normalized}“ aktiviert.`, "success");
 }
 
 async function loadWatchState() {
@@ -497,6 +499,7 @@ async function loadInitialState() {
 recordAudioCheckbox.addEventListener("change", async () => {
   const enabled = Boolean(recordAudioCheckbox.checked);
   micPermissionWrap.hidden = !enabled;
+  syncOptionsSummary();
   const res = await sendBackgroundMessage({ type: "SET_RECORD_AUDIO", recordAudio: enabled });
   if (res?.state) {
     currentState = res.state;
@@ -506,18 +509,13 @@ recordAudioCheckbox.addEventListener("change", async () => {
 if (recordJsErrorsCheckbox) {
   recordJsErrorsCheckbox.addEventListener("change", async () => {
     const enabled = Boolean(recordJsErrorsCheckbox.checked);
+    syncOptionsSummary();
     const res = await sendBackgroundMessage({ type: "SET_RECORD_JS_ERRORS", recordJsErrors: enabled });
     if (res?.state) {
       currentState = res.state;
     }
   });
 }
-
-backendUrlInput.addEventListener("change", async () => {
-  const cleaned = backendUrlInput.value.trim().replace(/\/+$/, "");
-  backendUrlInput.value = cleaned || "http://localhost:3000";
-  await sendBackgroundMessage({ type: "SET_BACKEND_URL", backendUrl: backendUrlInput.value });
-});
 
 micPermissionBtn.addEventListener("click", async () => {
   clearFeedback();
@@ -552,7 +550,7 @@ startBtn.addEventListener("click", async () => {
       throw new Error(res?.error || "Aufnahme konnte nicht gestartet werden.");
     }
     renderState(res.state);
-    showFeedback("Aufnahme aktiv. Navigiere und interagiere mit der Web-App.", "info");
+    showFeedback("Vollaufnahme aktiv. Navigiere und interagiere mit der Web-App.", "info");
   } catch (err) {
     showFeedback(err.message, "error");
     startBtn.disabled = false;
@@ -562,116 +560,28 @@ startBtn.addEventListener("click", async () => {
 stopBtn.addEventListener("click", async () => {
   clearFeedback();
   stopBtn.disabled = true;
-  statusTextEl.textContent = "Wird abgeschlossen...";
+  statusTextEl.textContent = "Öffne Review...";
   try {
-    const stopRes = await sendBackgroundMessage({ type: "STOP_RECORDING" });
+    const stopRes = await sendBackgroundMessage({
+      type: "STOP_RECORDING",
+      openReviewTab: true,
+    });
     if (!stopRes?.ok) {
       throw new Error(stopRes?.error || "Aufnahme konnte nicht beendet werden.");
     }
     renderState(stopRes.state);
-    showFeedback(
-      `Aufnahme beendet (${stopRes.bundle?.events?.length || 0} Events). Playwright-TS-Code kann direkt geladen oder im Review-Tab abgespielt werden.`,
-      "success"
-    );
   } catch (err) {
     showFeedback(err.message, "error");
     await loadInitialState();
   }
 });
 
-async function openReviewTab() {
-  await sendBackgroundMessage({ type: "OPEN_REVIEW_TAB" });
-}
-
-openReviewBtn.addEventListener("click", () => void openReviewTab());
-openReviewEmptyBtn.addEventListener("click", () => void openReviewTab());
-
-async function fetchBufferedBundle() {
-  const res = await sendBackgroundMessage({ type: "GET_LAST_BUNDLE" });
-  if (!res?.ok || !res.bundle) {
-    throw new Error("Keine gepufferte Session gefunden.");
-  }
-  return res.bundle;
-}
-
-downloadCodeBtn.addEventListener("click", async () => {
+openReviewBtn.addEventListener("click", async () => {
   clearFeedback();
   try {
-    const bundle = await fetchBufferedBundle();
-    const generated = generateTestCode(bundle);
-    triggerDownload(
-      new Blob([generated.code], { type: "text/plain;charset=utf-8" }),
-      generated.filename
-    );
-    showFeedback(`${generated.filename} lokal heruntergeladen.`, "success");
+    await sendBackgroundMessage({ type: "OPEN_REVIEW_TAB" });
   } catch (err) {
     showFeedback(err.message, "error");
-  }
-});
-
-copyCodeBtn.addEventListener("click", async () => {
-  clearFeedback();
-  try {
-    const bundle = await fetchBufferedBundle();
-    const generated = generateTestCode(bundle);
-    await navigator.clipboard.writeText(generated.code);
-    showFeedback("Playwright-Code in die Zwischenablage kopiert.", "success");
-  } catch (err) {
-    showFeedback(err.message, "error");
-  }
-});
-
-downloadAudioBtn.addEventListener("click", async () => {
-  clearFeedback();
-  try {
-    const bundle = await fetchBufferedBundle();
-    if (!bundle.audioBase64) {
-      throw new Error("Keine Audiodatei in dieser Aufnahme vorhanden.");
-    }
-    const audioBlob = base64ToBlob(bundle.audioBase64, bundle.audioMimeType || "audio/webm");
-    triggerDownload(audioBlob, `audio-${bundle.sessionId || Date.now()}.webm`);
-    showFeedback("Audio (.webm) lokal gespeichert.", "success");
-  } catch (err) {
-    showFeedback(err.message, "error");
-  }
-});
-
-downloadJsonBtn.addEventListener("click", async () => {
-  clearFeedback();
-  try {
-    const bundle = await fetchBufferedBundle();
-    triggerDownload(
-      new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }),
-      `session-${bundle.sessionId || Date.now()}.json`
-    );
-    showFeedback("session.json lokal gespeichert.", "success");
-  } catch (err) {
-    showFeedback(err.message, "error");
-  }
-});
-
-uploadServerBtn.addEventListener("click", async () => {
-  clearFeedback();
-  uploadServerBtn.disabled = true;
-  const backendUrl = backendUrlInput.value.trim().replace(/\/+$/, "") || "http://localhost:3000";
-  try {
-    const uploadRes = await sendBackgroundMessage({
-      type: "UPLOAD_LAST_SESSION",
-      backendUrl,
-    });
-    if (uploadRes?.state) renderState(uploadRes.state);
-    if (uploadRes?.ok) {
-      showFeedback(
-        `Session ${uploadRes.result?.sessionId || ""} an Test-Studio-Server übertragen.`,
-        "success"
-      );
-    } else {
-      throw new Error(uploadRes?.error || "Server nicht erreichbar.");
-    }
-  } catch (err) {
-    showFeedback(err.message, "error");
-  } finally {
-    uploadServerBtn.disabled = false;
   }
 });
 
@@ -679,6 +589,7 @@ resetBtn.addEventListener("click", async () => {
   clearFeedback();
   const res = await sendBackgroundMessage({ type: "RESET_SESSION" });
   if (res?.state) renderState(res.state);
+  showFeedback("Zwischengespeicherte Session verworfen.", "info");
 });
 
 if (watchEnabledCheckbox) {
@@ -692,6 +603,7 @@ if (watchEnabledCheckbox) {
 
 if (watchToastCheckbox) {
   watchToastCheckbox.addEventListener("change", () => {
+    syncOptionsSummary();
     void updateWatchConfig({
       ...currentWatchConfig,
       showInPageToast: Boolean(watchToastCheckbox.checked),
@@ -776,12 +688,12 @@ chrome.runtime.onMessage.addListener((message) => {
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   if (changes.recordingState) {
-    loadInitialState();
+    void loadInitialState();
   }
   if (changes.watchConfig || changes.watchIncidents) {
     void loadWatchState();
   }
 });
 
-loadInitialState();
+void loadInitialState();
 void loadWatchState();

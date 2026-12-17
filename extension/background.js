@@ -1279,7 +1279,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === "STOP_RECORDING") {
-    handleStopRecording()
+    (async () => {
+      const res = await handleStopRecording();
+      if (res?.ok && res.bundle && message?.openReviewTab !== false) {
+        await openOrFocusReviewTab(res.bundle);
+      }
+      return res;
+    })()
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
